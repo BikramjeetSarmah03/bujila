@@ -1,0 +1,27 @@
+{
+  "name": "bujila-monorepo",
+  "private": true,
+  "version": "1.0.0",
+  "packageManager": "pnpm@10.0.0",
+  "scripts": {
+    "dev:api": "pnpm --filter @bujila/api dev",
+    "dev:admin": "pnpm --filter @bujila/admin dev",
+    "dev:platform": "pnpm --filter @bujila/platform start",
+    "build": "pnpm --filter @bujila/shared build && pnpm --filter @bujila/api build && pnpm --filter @bujila/admin build",
+    "typecheck": "pnpm --filter @bujila/shared typecheck && pnpm --filter @bujila/api typecheck && pnpm --filter @bujila/admin typecheck && pnpm --filter @bujila/platform typecheck",
+    "lint": "biome check apps packages",
+    "db:generate": "pnpm --filter @bujila/api db:generate",
+    "db:push": "pnpm --filter @bujila/api db:push",
+    "db:seed": "pnpm --filter @bujila/api db:seed",
+    "test": "pnpm --filter @bujila/api test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^1.9.4",
+    "tailwindcss": "^3.4.19",
+    "typescript": "^5.8.2"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
+}

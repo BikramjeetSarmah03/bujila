@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "Bujila",
+    "slug": "bujila",
+    "scheme": "bujila",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "../../packages/assets/brand/icon-1024.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "../../packages/assets/brand/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#112A20"
+    },
+    "platforms": ["ios", "android", "web"],
+    "plugins": ["expo-router", "expo-secure-store"],
+    "experiments": {
+      "tsconfigPaths": true
+    },
+    "android": {
+      "package": "in.bujila.app",
+      "adaptiveIcon": {
+        "foregroundImage": "../../packages/assets/brand/icon-1024.png",
+        "backgroundColor": "#112A20"
+      },
+      "permissions": ["RECORD_AUDIO"]
+    },
+    "web": {
+      "favicon": "../../packages/assets/brand/favicon-64.png"
+    }
+  }
+}
