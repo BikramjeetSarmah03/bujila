@@ -11,6 +11,7 @@ import {
 } from "../db/schema.js";
 import { type AppEnv, requireAuth } from "../middleware/auth.js";
 import { resolveMediaUrl } from "../services/r2.js";
+import { translateWithMayura } from "../services/sarvam-adapters.js";
 
 export const courseRoutes = new Hono<AppEnv>();
 
@@ -92,6 +93,7 @@ courseRoutes.get("/episodes/:id", requireAuth, async (c) => {
   if (!episodeId) {
     return c.json({ error: "Missing episode id" }, 400);
   }
+  const targetLang = c.req.query("lang");
 
   const [episode] = await db
     .select()
@@ -126,23 +128,48 @@ courseRoutes.get("/episodes/:id", requireAuth, async (c) => {
       ),
     );
 
-  return c.json({
-    episode: {
-      ...episode,
-      steps: steps.map((s) => ({
+  const translatedSteps = await Promise.all(
+    steps.map(async (s) => {
+      let narrationText = s.narrationText;
+      let simplerText = s.simplerText;
+      if (targetLang && targetLang !== s.language) {
+        const [nRes, simRes] = await Promise.all([
+          translateWithMayura({
+            text: s.narrationText,
+            sourceLanguage: s.language,
+            targetLanguage: targetLang,
+          }),
+          translateWithMayura({
+            text: s.simplerText,
+            sourceLanguage: s.language,
+            targetLanguage: targetLang,
+          }),
+        ]);
+        narrationText = nRes.translatedText;
+        simplerText = simRes.translatedText;
+      }
+
+      return {
         id: s.id,
         stepOrder: s.stepOrder,
         stage: s.stage,
         title: s.title,
-        narrationText: s.narrationText,
-        simplerText: s.simplerText,
+        narrationText,
+        simplerText,
         captions: s.captionsJson,
         whiteboardBlocks: s.whiteboardJson,
         audioUrl: resolveMediaUrl(s.audioR2Key),
         durationMs: s.durationMs,
-        language: s.language,
+        language: targetLang ?? s.language,
         sourceRef: s.sourceRef,
-      })),
+      };
+    })
+  );
+
+  return c.json({
+    episode: {
+      ...episode,
+      steps: translatedSteps,
       quizQuestions: questions.map((q) => ({
         id: q.id,
         prompt: q.prompt,

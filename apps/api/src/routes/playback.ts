@@ -29,6 +29,10 @@ import {
   evaluateTeachPip,
 } from "../services/agents.js";
 import { transcribeSpeech } from "../services/sarvam.js";
+import {
+  dictateLongExplanation,
+  parseDocumentWithSarvamVision,
+} from "../services/sarvam-adapters.js";
 
 export const playbackRoutes = new Hono<AppEnv>();
 
@@ -478,3 +482,47 @@ playbackRoutes.post(
     return c.json({ report }, 201);
   },
 );
+
+/**
+ * POST /api/playback/homework-hint
+ * Uses Sarvam Document AI + Sarvam 105B to give step-by-step hints on homework photos/questions.
+ */
+playbackRoutes.post(
+  "/homework-hint",
+  zValidator(
+    "json",
+    z.object({
+      prompt: z.string().min(3).max(1000),
+      imageBase64: z.string().optional(),
+      language: z.string().default("en-IN"),
+    }),
+  ),
+  async (c) => {
+    const input = c.req.valid("json");
+    const result = await parseDocumentWithSarvamVision(input);
+    return c.json(result);
+  },
+);
+
+/**
+ * POST /api/playback/dictate
+ * Uses Sarvam Dictate for long spoken Teach Pip explanations.
+ */
+playbackRoutes.post("/dictate", async (c) => {
+  const formData = await c.req.formData();
+  const file = formData.get("audio");
+  const language = String(formData.get("language") ?? "en-IN");
+
+  if (!(file instanceof File)) {
+    return c.json({ error: "Missing 'audio' file field" }, 400);
+  }
+
+  const arrayBuffer = await file.arrayBuffer();
+  const result = await dictateLongExplanation({
+    audioBuffer: Buffer.from(arrayBuffer),
+    mimeType: file.type || "audio/wav",
+    language,
+  });
+
+  return c.json(result);
+});

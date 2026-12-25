@@ -5,6 +5,7 @@ import {
   isAgeSafeText,
   synthesizeSpeech,
 } from "./sarvam.js";
+import { evaluateWithPrism } from "./sarvam-adapters.js";
 
 /**
  * Bujila Agent: Answers a live "Raise Hand" doubt in the learner's language,
@@ -140,8 +141,16 @@ export async function evaluateTeachPip(params: {
   // Word-effort bonus so thoughtful explanations with synonyms still score fairly
   const wordCount = params.explanationText.trim().split(/\s+/).length;
   const effortBonus = wordCount >= 12 ? 20 : wordCount >= 6 ? 10 : 0;
-  const rawScore = Math.min(100, Math.round(keywordRatio * 80 + effortBonus));
-  const passed = rawScore >= 60;
+  const prism = await evaluateWithPrism({
+    topic: params.episodeTitle,
+    rubricKeywords: params.rubricKeywords,
+    explanationText: params.explanationText,
+  });
+  const rawScore = Math.min(
+    100,
+    Math.round(keywordRatio * 65 + effortBonus + prism.confidence * 15)
+  );
+  const passed = rawScore >= 60 && prism.understood;
 
   const llmReply = await generateChatCompletion({
     systemPrompt:

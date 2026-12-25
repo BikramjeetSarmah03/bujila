@@ -1,10 +1,16 @@
-import { type WhiteboardBlock, getBlockProgress } from "@bujila/shared";
-import { describe, expect, it } from "vitest";
+import { describe, it, expect } from "vitest";
 import { app } from "../app.js";
+import { evaluateTeachPip, evaluateLearnerDrawing } from "../services/agents.js";
 import {
-  evaluateLearnerDrawing,
-  evaluateTeachPip,
-} from "../services/agents.js";
+  translateWithMayura,
+  evaluateWithPrism,
+  parseDocumentWithSarvamVision,
+} from "../services/sarvam-adapters.js";
+import {
+  SUPPORTED_LANGUAGES,
+  getBlockProgress,
+  type WhiteboardBlock,
+} from "@bujila/shared";
 
 describe("Bujila API & Core Logic", () => {
   it("GET /health returns ok", async () => {
@@ -23,6 +29,11 @@ describe("Bujila API & Core Logic", () => {
   it("GET /api/admin/overview rejects unauthenticated requests with 401", async () => {
     const res = await app.request("/api/admin/overview");
     expect(res.status).toBe(401);
+  });
+
+  it("Supports at least 10 Indian languages for Bulbul/Saaras/Mayura", () => {
+    const indianLanguages = SUPPORTED_LANGUAGES.filter((l) => l.code !== "en-IN");
+    expect(indianLanguages.length).toBeGreaterThanOrEqual(10);
   });
 
   it("Whiteboard getBlockProgress interpolates accurately across timestamps", () => {
@@ -67,5 +78,28 @@ describe("Bujila API & Core Logic", () => {
     });
     expect(res.passed).toBe(true);
     expect(res.score).toBeGreaterThanOrEqual(80);
+  });
+
+  it("Sarvam adapters (Mayura, Prism, Document AI) return structured results", async () => {
+    const tr = await translateWithMayura({
+      text: "Ice floats on water",
+      sourceLanguage: "en-IN",
+      targetLanguage: "as-IN",
+    });
+    expect(tr.translatedText).toContain("Ice floats on water");
+
+    const prism = await evaluateWithPrism({
+      topic: "Density",
+      rubricKeywords: ["density", "volume"],
+      explanationText: "Ice has larger volume so lower density.",
+    });
+    expect(prism.understood).toBe(true);
+    expect(prism.confidence).toBeGreaterThan(0.5);
+
+    const doc = await parseDocumentWithSarvamVision({
+      prompt: "Find the density of an ice cube.",
+      language: "en-IN",
+    });
+    expect(doc.stepByStepHints.length).toBeGreaterThan(0);
   });
 });

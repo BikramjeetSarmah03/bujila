@@ -1,0 +1,202 @@
+import { env } from "../env.js";
+import {
+  generateChatCompletion,
+  getSarvamClient,
+  mapLanguageToSarvam,
+  synthesizeSpeech,
+  transcribeSpeech,
+} from "./sarvam.js";
+
+/**
+ * Mayura / Sarvam Translate Adapter:
+ * Translates lesson narration, captions, or notes into any of the 10+ Indian languages.
+ */
+export async function translateWithMayura(params: {
+  text: string;
+  sourceLanguage?: string;
+  targetLanguage: string;
+}): Promise<{ translatedText: string; provider: "sarvam" | "mock" }> {
+  const source = mapLanguageToSarvam(params.sourceLanguage ?? "en-IN");
+  const target = mapLanguageToSarvam(params.targetLanguage);
+  if (source === target) {
+    return { translatedText: params.text, provider: "mock" };
+  }
+
+  const client = getSarvamClient();
+  if (client) {
+    try {
+      const res = await client.text.translate({
+        input: params.text.slice(0, 1000),
+        source_language_code: source as never,
+        target_language_code: target as never,
+        model: "mayura:v1",
+      });
+      if (res.translated_text) {
+        return { translatedText: res.translated_text, provider: "sarvam" };
+      }
+    } catch (err) {
+      console.warn("[Sarvam Mayura Translate] Falling back:", err);
+    }
+  }
+
+  return {
+    translatedText: `[${target}] ${params.text}`,
+    provider: "mock",
+  };
+}
+
+/**
+ * Sarvam Prism Decisions Adapter:
+ * Evaluates yes/no + confidence probability for Teach Pip comprehension checks.
+ */
+export async function evaluateWithPrism(params: {
+  topic: string;
+  rubricKeywords: string[];
+  explanationText: string;
+}): Promise<{
+  understood: boolean;
+  confidence: number;
+  provider: "sarvam" | "mock";
+}> {
+  if (env.SARVAM_API_KEY) {
+    try {
+      const response = await fetch(`${env.SARVAM_API_BASE_URL}/v1/decisions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "api-subscription-key": env.SARVAM_API_KEY,
+        },
+        body: JSON.stringify({
+          prompt: `Topic: ${params.topic}. Key concepts: ${params.rubricKeywords.join(", ")}. Student explanation: "${params.explanationText}". Did the student explain the core concept clearly?`,
+          options: ["yes", "no"],
+        }),
+      });
+      if (response.ok) {
+        const data = (await response.json()) as {
+          decision?: string;
+          probabilities?: Record<string, number>;
+        };
+        const yesProb = data.probabilities?.yes ?? (data.decision === "yes" ? 0.85 : 0.35);
+        return {
+          understood: yesProb >= 0.55,
+          confidence: Number(yesProb.toFixed(2)),
+          provider: "sarvam",
+        };
+      }
+    } catch (err) {
+      console.warn("[Sarvam Prism] Falling back:", err);
+    }
+  }
+
+  const lower = params.explanationText.toLowerCase();
+  const hits = params.rubricKeywords.filter((k) => lower.includes(k.toLowerCase())).length;
+  const ratio = params.rubricKeywords.length > 0 ? hits / params.rubricKeywords.length : 1;
+  const confidence = Number(Math.min(0.98, 0.25 + ratio * 0.7).toFixed(2));
+  return {
+    understood: confidence >= 0.55,
+    confidence,
+    provider: "mock",
+  };
+}
+
+/**
+ * Document AI (Sarvam Vision) Adapter:
+ * Parses NCERT textbook pages or student homework images into step-by-step hints.
+ */
+export async function parseDocumentWithSarvamVision(params: {
+  prompt: string;
+  imageBase64?: string;
+  language?: string;
+}): Promise<{
+  extractedSummary: string;
+  stepByStepHints: string[];
+  provider: "sarvam" | "mock";
+}> {
+  if (env.SARVAM_API_KEY && params.imageBase64) {
+    try {
+      const response = await fetch(`${env.SARVAM_API_BASE_URL}/doc-ai/parse`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "api-subscription-key": env.SARVAM_API_KEY,
+        },
+        body: JSON.stringify({
+          image: params.imageBase64,
+          language_code: mapLanguageToSarvam(params.language ?? "en-IN"),
+        }),
+      });
+      if (response.ok) {
+        const data = (await response.json()) as { text?: string };
+        if (data.text) {
+          const hintReply = await generateChatCompletion({
+            systemPrompt:
+              "You are Bujila. Give 2 short step-by-step hints (never the final answer) for this student homework excerpt.",
+            userPrompt: data.text,
+            model: "sarvam-105b",
+          });
+          return {
+            extractedSummary: data.text.slice(0, 300),
+            stepByStepHints: hintReply
+              ? hintReply.split("\n").filter(Boolean)
+              : ["Identify the key science concept first.", "Compare mass and volume."],
+            provider: "sarvam",
+          };
+        }
+      }
+    } catch (err) {
+      console.warn("[Sarvam Document AI] Falling back:", err);
+    }
+  }
+
+  return {
+    extractedSummary: params.prompt,
+    stepByStepHints: [
+      "Step 1: Underline the known quantities and the core concept in the question.",
+      "Step 2: Apply the NCERT definition (e.g., Density = Mass / Volume) before solving.",
+    ],
+    provider: "mock",
+  };
+}
+
+/**
+ * Dictate Adapter:
+ * Converts long spoken student explanations into clean, punctuated text.
+ */
+export async function dictateLongExplanation(params: {
+  audioBuffer: Buffer;
+  mimeType: string;
+  language?: string;
+}): Promise<{ cleanText: string; provider: "sarvam" | "mock" }> {
+  const stt = await transcribeSpeech(params);
+  return {
+    cleanText: stt.transcript.trim(),
+    provider: stt.provider,
+  };
+}
+
+/**
+ * Voice Agents Connector:
+ * Unified turn pipeline (Saaras STT -> Sarvam 105B -> Bulbul TTS) for live classroom voice.
+ */
+export async function runVoiceAgentTurn(params: {
+  userText: string;
+  language: string;
+  context: string;
+}): Promise<{ replyText: string; audioBase64: string; provider: "sarvam" | "mock" }> {
+  const llm = await generateChatCompletion({
+    systemPrompt: `You are Bujila, a friendly Indian school tutor. Reply in ${mapLanguageToSarvam(params.language)} in 2 short sentences.`,
+    userPrompt: `Context: ${params.context}\nStudent: ${params.userText}`,
+    model: "sarvam-105b",
+  });
+  const replyText = llm ?? `Great question! ${params.context.split(".")[0]}.`;
+  const tts = await synthesizeSpeech({
+    text: replyText,
+    language: params.language,
+    speaker: "guru",
+  });
+  return {
+    replyText,
+    audioBase64: tts.audioBuffer.toString("base64"),
+    provider: tts.provider,
+  };
+}

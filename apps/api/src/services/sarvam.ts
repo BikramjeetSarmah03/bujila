@@ -1,3 +1,5 @@
+import { SarvamAIClient } from "sarvamai";
+import { SUPPORTED_LANGUAGES } from "@bujila/shared";
 import { env } from "../env.js";
 
 const UNSAFE_PATTERNS = [
@@ -8,6 +10,11 @@ export function isAgeSafeText(text: string): boolean {
   return !UNSAFE_PATTERNS.some((pattern) => pattern.test(text));
 }
 
+export function getSarvamClient(): SarvamAIClient | null {
+  if (!env.SARVAM_API_KEY) return null;
+  return new SarvamAIClient({ apiSubscriptionKey: env.SARVAM_API_KEY });
+}
+
 export interface TtsResult {
   audioBuffer: Buffer;
   contentType: string;
@@ -16,8 +23,8 @@ export interface TtsResult {
 }
 
 /**
- * Generates speech using Sarvam Bulbul TTS (`bulbul:v2`), or a valid silent WAV
- * placeholder in local dev when `SARVAM_API_KEY` is not configured.
+ * Generates speech using Sarvam Bulbul TTS (`bulbul:v2`) across 10+ Indian languages,
+ * or a valid silent WAV placeholder in local dev when `SARVAM_API_KEY` is not configured.
  */
 export async function synthesizeSpeech(params: {
   text: string;
@@ -29,23 +36,20 @@ export async function synthesizeSpeech(params: {
 
   if (env.SARVAM_API_KEY) {
     try {
-      const response = await fetch(
-        `${env.SARVAM_API_BASE_URL}/text-to-speech`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "api-subscription-key": env.SARVAM_API_KEY,
-          },
-          body: JSON.stringify({
-            inputs: [params.text.slice(0, 500)],
-            target_language_code: languageCode,
-            speaker: speakerName,
-            model: "bulbul:v2",
-            enable_preprocessing: true,
-          }),
+      const response = await fetch(`${env.SARVAM_API_BASE_URL}/text-to-speech`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "api-subscription-key": env.SARVAM_API_KEY,
         },
-      );
+        body: JSON.stringify({
+          inputs: [params.text.slice(0, 500)],
+          target_language_code: languageCode,
+          speaker: speakerName,
+          model: "bulbul:v2",
+          enable_preprocessing: true,
+        }),
+      });
 
       if (response.ok) {
         const data = (await response.json()) as { audios?: string[] };
@@ -59,7 +63,7 @@ export async function synthesizeSpeech(params: {
         }
       }
     } catch (err) {
-      console.warn("[Sarvam TTS] Falling back to local audio:", err);
+      console.warn("[Sarvam Bulbul TTS] Falling back to local audio:", err);
     }
   }
 
@@ -72,7 +76,7 @@ export async function synthesizeSpeech(params: {
 }
 
 /**
- * Transcribes learner speech using Sarvam Saarika STT.
+ * Transcribes learner speech using Sarvam Saaras STT (`saaras:v2`).
  */
 export async function transcribeSpeech(params: {
   audioBuffer: Buffer;
@@ -86,22 +90,16 @@ export async function transcribeSpeech(params: {
         type: params.mimeType,
       });
       form.append("file", blob, "voice.wav");
-      form.append("model", "saarika:v2");
-      form.append(
-        "language_code",
-        mapLanguageToSarvam(params.language ?? "en-IN"),
-      );
+      form.append("model", "saaras:v2");
+      form.append("language_code", mapLanguageToSarvam(params.language ?? "en-IN"));
 
-      const response = await fetch(
-        `${env.SARVAM_API_BASE_URL}/speech-to-text`,
-        {
-          method: "POST",
-          headers: {
-            "api-subscription-key": env.SARVAM_API_KEY,
-          },
-          body: form,
+      const response = await fetch(`${env.SARVAM_API_BASE_URL}/speech-to-text`, {
+        method: "POST",
+        headers: {
+          "api-subscription-key": env.SARVAM_API_KEY,
         },
-      );
+        body: form,
+      });
 
       if (response.ok) {
         const data = (await response.json()) as { transcript?: string };
@@ -110,7 +108,7 @@ export async function transcribeSpeech(params: {
         }
       }
     } catch (err) {
-      console.warn("[Sarvam STT] Falling back:", err);
+      console.warn("[Sarvam Saaras STT] Falling back:", err);
     }
   }
 
@@ -121,35 +119,33 @@ export async function transcribeSpeech(params: {
 }
 
 /**
- * Calls Sarvam-M chat completion (or OpenAI if configured, else deterministic null).
+ * Calls Sarvam 105B / Token Factory chat completion (with OpenAI fallback if configured).
  */
 export async function generateChatCompletion(params: {
   systemPrompt: string;
   userPrompt: string;
   temperature?: number;
   maxTokens?: number;
+  model?: "sarvam-105b" | "sarvam-m";
 }): Promise<string | null> {
   if (env.SARVAM_API_KEY) {
     try {
-      const response = await fetch(
-        `${env.SARVAM_API_BASE_URL}/v1/chat/completions`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${env.SARVAM_API_KEY}`,
-          },
-          body: JSON.stringify({
-            model: "sarvam-m",
-            messages: [
-              { role: "system", content: params.systemPrompt },
-              { role: "user", content: params.userPrompt },
-            ],
-            temperature: params.temperature ?? 0.3,
-            max_tokens: params.maxTokens ?? 450,
-          }),
+      const response = await fetch(`${env.SARVAM_API_BASE_URL}/v1/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${env.SARVAM_API_KEY}`,
         },
-      );
+        body: JSON.stringify({
+          model: params.model ?? "sarvam-105b",
+          messages: [
+            { role: "system", content: params.systemPrompt },
+            { role: "user", content: params.userPrompt },
+          ],
+          temperature: params.temperature ?? 0.3,
+          max_tokens: params.maxTokens ?? 450,
+        }),
+      });
       if (response.ok) {
         const data = (await response.json()) as {
           choices?: Array<{ message?: { content?: string } }>;
@@ -158,31 +154,28 @@ export async function generateChatCompletion(params: {
         if (content) return content;
       }
     } catch (err) {
-      console.warn("[Sarvam Chat] Error:", err);
+      console.warn("[Sarvam 105B] Error:", err);
     }
   }
 
   if (env.OPENAI_API_KEY) {
     try {
-      const response = await fetch(
-        "https://api.openai.com/v1/chat/completions",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${env.OPENAI_API_KEY}`,
-          },
-          body: JSON.stringify({
-            model: "gpt-4o-mini",
-            messages: [
-              { role: "system", content: params.systemPrompt },
-              { role: "user", content: params.userPrompt },
-            ],
-            temperature: params.temperature ?? 0.3,
-            max_tokens: params.maxTokens ?? 450,
-          }),
+      const response = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${env.OPENAI_API_KEY}`,
         },
-      );
+        body: JSON.stringify({
+          model: "gpt-4o-mini",
+          messages: [
+            { role: "system", content: params.systemPrompt },
+            { role: "user", content: params.userPrompt },
+          ],
+          temperature: params.temperature ?? 0.3,
+          max_tokens: params.maxTokens ?? 450,
+        }),
+      });
       if (response.ok) {
         const data = (await response.json()) as {
           choices?: Array<{ message?: { content?: string } }>;
@@ -198,11 +191,16 @@ export async function generateChatCompletion(params: {
   return null;
 }
 
-function mapLanguageToSarvam(lang: string): string {
-  const normalized = lang.toLowerCase();
-  if (normalized.startsWith("hi")) return "hi-IN";
-  if (normalized.startsWith("as")) return "as-IN";
-  return "en-IN";
+export function mapLanguageToSarvam(lang: string): string {
+  const match = SUPPORTED_LANGUAGES.find(
+    (l) => l.code.toLowerCase() === lang.toLowerCase()
+  );
+  if (match) return match.code;
+  const prefix = lang.toLowerCase().split("-")[0];
+  const byPrefix = SUPPORTED_LANGUAGES.find((l) =>
+    l.code.toLowerCase().startsWith(`${prefix}-`)
+  );
+  return byPrefix?.code ?? "en-IN";
 }
 
 function createSilentWavBuffer(durationMs: number): Buffer {
