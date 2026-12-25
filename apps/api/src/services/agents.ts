@@ -1,11 +1,11 @@
 import type { CaptionCue, WhiteboardBlock } from "@bujila/shared";
 import { putMediaObject } from "./r2.js";
+import { evaluateWithPrism } from "./sarvam-adapters.js";
 import {
   generateChatCompletion,
   isAgeSafeText,
   synthesizeSpeech,
 } from "./sarvam.js";
-import { evaluateWithPrism } from "./sarvam-adapters.js";
 
 /**
  * Bujila Agent: Answers a live "Raise Hand" doubt in the learner's language,
@@ -148,7 +148,7 @@ export async function evaluateTeachPip(params: {
   });
   const rawScore = Math.min(
     100,
-    Math.round(keywordRatio * 65 + effortBonus + prism.confidence * 15)
+    Math.round(keywordRatio * 65 + effortBonus + prism.confidence * 15),
   );
   const passed = rawScore >= 60 && prism.understood;
 
@@ -230,7 +230,8 @@ export async function generateEpisodePipeline(params: {
   language: string;
   sourceRef: string;
 }) {
-  const storyHook = `Imagine a hot summer afternoon—you drop an ice cube into a glass of water, and instead of sinking like a stone, it bobs right at the top. Why?`;
+  const storyHook =
+    "Imagine a hot summer afternoon—you drop an ice cube into a glass of water, and instead of sinking like a stone, it bobs right at the top. Why?";
 
   const steps: Array<{
     stepOrder: number;
@@ -287,12 +288,13 @@ export async function generateEpisodePipeline(params: {
       stage: "teach",
       title: `Core Idea: ${params.topic}`,
       narrationText: `In ${params.topic}, how tightly particles are packed together determines how heavy something is for its size.`,
-      simplerText: `When tiny particles are packed closely, an object feels heavier for its size.`,
+      simplerText:
+        "When tiny particles are packed closely, an object feels heavier for its size.",
       captions: [
         {
           startMs: 0,
           endMs: 9500,
-          text: `How tightly particles are packed determines how heavy something is for its size.`,
+          text: "How tightly particles are packed determines how heavy something is for its size.",
         },
       ],
       whiteboardBlocks: [
