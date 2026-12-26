@@ -141,51 +141,96 @@ export default function EpisodePlayerScreen() {
   const mascotX = useRef(new Animated.Value(0)).current;
   const mascotY = useRef(new Animated.Value(0)).current;
   const mascotBob = useRef(new Animated.Value(0)).current;
+  const mascotScale = useRef(new Animated.Value(1)).current;
+  const mascotTilt = useRef(new Animated.Value(0)).current;
+  const [emotionIdx, setEmotionIdx] = useState(0);
+
+  useEffect(() => {
+    if (!isPlaying || stageMode !== "lesson") return;
+    const timer = setInterval(() => {
+      setEmotionIdx((i) => (i + 1) % 5);
+    }, 1800);
+    return () => clearInterval(timer);
+  }, [isPlaying, stageMode]);
 
   useEffect(() => {
     const spots = [
       { x: 0, y: 0 },
-      { x: -220, y: -12 },
-      { x: -16, y: -140 },
-      { x: -115, y: 0 },
+      { x: -195, y: -8 },
+      { x: -10, y: -135 },
+      { x: -105, y: -15 },
+      { x: -210, y: -120 },
     ];
-    const target = spots[stepIdx % spots.length] ?? { x: 0, y: 0 };
+    const target = spots[(stepIdx + emotionIdx) % spots.length] ?? {
+      x: 0,
+      y: 0,
+    };
     Animated.parallel([
       Animated.spring(mascotX, {
         toValue: target.x,
         useNativeDriver: true,
-        friction: 7,
+        friction: 6,
+        tension: 45,
       }),
       Animated.spring(mascotY, {
         toValue: target.y,
         useNativeDriver: true,
-        friction: 7,
+        friction: 6,
+        tension: 45,
       }),
     ]).start();
-  }, [stepIdx, mascotX, mascotY]);
+  }, [stepIdx, emotionIdx, mascotX, mascotY]);
 
   useEffect(() => {
     if (!isPlaying || stageMode !== "lesson") {
       mascotBob.setValue(0);
+      mascotScale.setValue(1);
+      mascotTilt.setValue(0);
       return;
     }
     const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(mascotBob, {
-          toValue: -6,
-          duration: 450,
-          useNativeDriver: true,
-        }),
-        Animated.timing(mascotBob, {
-          toValue: 0,
-          duration: 450,
-          useNativeDriver: true,
-        }),
+      Animated.parallel([
+        Animated.sequence([
+          Animated.timing(mascotBob, {
+            toValue: -10,
+            duration: 380,
+            useNativeDriver: true,
+          }),
+          Animated.timing(mascotBob, {
+            toValue: 0,
+            duration: 380,
+            useNativeDriver: true,
+          }),
+        ]),
+        Animated.sequence([
+          Animated.timing(mascotScale, {
+            toValue: 1.08,
+            duration: 380,
+            useNativeDriver: true,
+          }),
+          Animated.timing(mascotScale, {
+            toValue: 0.97,
+            duration: 380,
+            useNativeDriver: true,
+          }),
+        ]),
+        Animated.sequence([
+          Animated.timing(mascotTilt, {
+            toValue: 1,
+            duration: 380,
+            useNativeDriver: true,
+          }),
+          Animated.timing(mascotTilt, {
+            toValue: -1,
+            duration: 380,
+            useNativeDriver: true,
+          }),
+        ]),
       ]),
     );
     loop.start();
     return () => loop.stop();
-  }, [isPlaying, stageMode, mascotBob]);
+  }, [isPlaying, stageMode, mascotBob, mascotScale, mascotTilt]);
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
   const speedRef = useRef(speed);
@@ -570,6 +615,13 @@ export default function EpisodePlayerScreen() {
                   transform: [
                     { translateX: mascotX },
                     { translateY: Animated.add(mascotY, mascotBob) },
+                    { scale: mascotScale },
+                    {
+                      rotate: mascotTilt.interpolate({
+                        inputRange: [-1, 1],
+                        outputRange: ["-5deg", "5deg"],
+                      }),
+                    },
                   ],
                 },
               ]}
@@ -578,13 +630,15 @@ export default function EpisodePlayerScreen() {
                 source={
                   !isPlaying
                     ? require("@bujila/assets/mascot/bujila/poses/bujila-teaching-chalk.png")
-                    : stepIdx === 0
-                      ? require("@bujila/assets/mascot/bujila/poses/bujila-waving.png")
-                      : stepIdx % 3 === 1
+                    : emotionIdx === 0
+                      ? require("@bujila/assets/mascot/bujila/poses/bujila-speaking.png")
+                      : emotionIdx === 1
                         ? require("@bujila/assets/mascot/bujila/poses/bujila-pointing.png")
-                        : stepIdx % 3 === 2
-                          ? require("@bujila/assets/mascot/bujila/poses/bujila-thinking.png")
-                          : require("@bujila/assets/mascot/bujila/poses/bujila-speaking.png")
+                        : emotionIdx === 2
+                          ? require("@bujila/assets/mascot/bujila/poses/bujila-curious.png")
+                          : emotionIdx === 3
+                            ? require("@bujila/assets/mascot/bujila/poses/bujila-celebrating.png")
+                            : require("@bujila/assets/mascot/bujila/poses/bujila-waving.png")
                 }
                 style={{ width: "100%", height: "100%" }}
                 resizeMode="contain"
