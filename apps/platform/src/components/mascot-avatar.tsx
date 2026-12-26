@@ -70,10 +70,8 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   mascotImg: {
-    width: 50,
-    height: 50,
-    borderRadius: 14,
-    backgroundColor: THEME.bg,
+    width: 56,
+    height: 56,
   },
   avatar: {
     width: 44,
