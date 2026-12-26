@@ -26,7 +26,7 @@ export function estimateSarvamCostInr(params: {
   if (product === "sarvam-105b" || product === "sarvam-prism") {
     return inputTokens * 0.00001 + outputTokens * 0.000025;
   }
-  if (product === "bulbul:v2") {
+  if (product === "bulbul:v2" || product === "bulbul:v3") {
     return (charactersUsed / 1000) * 3.0;
   }
   if (product === "mayura:v1") {
@@ -46,6 +46,7 @@ export async function recordAiUsage(params: {
   product:
     | "sarvam-105b"
     | "bulbul:v2"
+    | "bulbul:v3"
     | "saaras:v2"
     | "mayura:v1"
     | "sarvam-prism"

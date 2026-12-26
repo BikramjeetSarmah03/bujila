@@ -1,5 +1,9 @@
-import "dotenv/config";
+import { resolve } from "node:path";
+import dotenv from "dotenv";
 import { z } from "zod";
+
+dotenv.config({ path: resolve(process.cwd(), "../../.env") });
+dotenv.config();
 
 const EnvSchema = z.object({
   PORT: z.coerce.number().default(3000),

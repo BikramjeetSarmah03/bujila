@@ -34,9 +34,10 @@ export async function synthesizeSpeech(params: {
   usageContext?: UsageContext;
 }): Promise<TtsResult> {
   const languageCode = mapLanguageToSarvam(params.language ?? "en-IN");
-  const speakerName = params.speaker === "pip" ? "anushka" : "abhilash";
+  const speakerName = params.speaker === "pip" ? "ritu" : "shubh";
   const startedAt = Date.now();
-  const chars = params.text.slice(0, 500).length;
+  const textSlice = params.text.slice(0, 2500);
+  const chars = textSlice.length;
 
   if (env.SARVAM_API_KEY) {
     try {
@@ -49,11 +50,10 @@ export async function synthesizeSpeech(params: {
             "api-subscription-key": env.SARVAM_API_KEY,
           },
           body: JSON.stringify({
-            inputs: [params.text.slice(0, 500)],
+            text: textSlice,
             target_language_code: languageCode,
             speaker: speakerName,
-            model: "bulbul:v2",
-            enable_preprocessing: true,
+            model: "bulbul:v3",
           }),
         },
       );
@@ -63,8 +63,8 @@ export async function synthesizeSpeech(params: {
         if (data.audios?.[0]) {
           await recordAiUsage({
             provider: "sarvam",
-            product: "bulbul:v2",
-            model: "bulbul:v2",
+            product: "bulbul:v3",
+            model: "bulbul:v3",
             charactersUsed: chars,
             latencyMs: Date.now() - startedAt,
             status: "success",
@@ -77,22 +77,27 @@ export async function synthesizeSpeech(params: {
             provider: "sarvam",
           };
         }
+      } else {
+        console.warn(
+          `[Sarvam Bulbul TTS] HTTP ${response.status}:`,
+          await response.text().catch(() => ""),
+        );
       }
       await recordAiUsage({
         provider: "sarvam",
-        product: "bulbul:v2",
-        model: "bulbul:v2",
+        product: "bulbul:v3",
+        model: "bulbul:v3",
         charactersUsed: chars,
         latencyMs: Date.now() - startedAt,
-        status: "error",
+        status: response.status === 402 ? "quota_exhausted" : "error",
         usageContext: params.usageContext,
       });
     } catch (err) {
       console.warn("[Sarvam Bulbul TTS] Falling back to local audio:", err);
       await recordAiUsage({
         provider: "sarvam",
-        product: "bulbul:v2",
-        model: "bulbul:v2",
+        product: "bulbul:v3",
+        model: "bulbul:v3",
         charactersUsed: chars,
         latencyMs: Date.now() - startedAt,
         status: "error",
@@ -216,7 +221,7 @@ export async function generateChatCompletion(params: {
               { role: "user", content: params.userPrompt },
             ],
             temperature: params.temperature ?? 0.3,
-            max_tokens: params.maxTokens ?? 450,
+            max_tokens: Math.max(800, params.maxTokens ?? 800),
           }),
         },
       );
@@ -290,7 +295,7 @@ export async function generateChatCompletion(params: {
               { role: "user", content: params.userPrompt },
             ],
             temperature: params.temperature ?? 0.3,
-            max_tokens: params.maxTokens ?? 450,
+            max_tokens: Math.max(800, params.maxTokens ?? 800),
           }),
         },
       );

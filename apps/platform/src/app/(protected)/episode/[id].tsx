@@ -2,7 +2,7 @@ import { DrawingPad } from "@/components/drawing-pad";
 import { MascotAvatar } from "@/components/mascot-avatar";
 import { WhiteboardCanvas } from "@/components/whiteboard-canvas";
 import { useBujilaStore } from "@/stores/use-bujila-store";
-import { apiClient, mobileFetch } from "@/utils/api-client";
+import { API_BASE, apiClient, mobileFetch } from "@/utils/api-client";
 import {
   type EpisodeStepDto,
   type RaiseHandResponse,
@@ -119,20 +119,34 @@ export default function EpisodePlayerScreen() {
   const soundRef = useRef<Audio.Sound | null>(null);
   const replySoundRef = useRef<Audio.Sound | null>(null);
   const recordingRef = useRef<Audio.Recording | null>(null);
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
+
+  function resolvePlayableUrl(url: string | null | undefined): string | null {
+    if (!url) return null;
+    return url
+      .replace(/^http:\/\/localhost:3000/, API_BASE)
+      .replace(/^http:\/\/127\.0\.0\.1:3000/, API_BASE);
+  }
   const [recordingFor, setRecordingFor] = useState<"doubt" | "pip" | null>(
     null,
   );
   const [transcribing, setTranscribing] = useState(false);
 
   async function playRemoteVoice(audioUrl: string | null | undefined) {
-    if (!audioUrl) return;
+    const playable = resolvePlayableUrl(audioUrl);
+    if (!playable) return;
     try {
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: false,
+        playsInSilentModeIOS: true,
+      });
       if (replySoundRef.current) {
         await replySoundRef.current.unloadAsync();
         replySoundRef.current = null;
       }
       const { sound } = await Audio.Sound.createAsync(
-        { uri: audioUrl },
+        { uri: playable },
         { shouldPlay: true },
       );
       replySoundRef.current = sound;
@@ -235,11 +249,20 @@ export default function EpisodePlayerScreen() {
         await soundRef.current.unloadAsync().catch(() => {});
         soundRef.current = null;
       }
-      if (!stepAudioUrl || stageMode !== "lesson") return;
+      const playableUrl = resolvePlayableUrl(stepAudioUrl);
+      if (!playableUrl || stageMode !== "lesson") return;
       try {
+        await Audio.setAudioModeAsync({
+          allowsRecordingIOS: false,
+          playsInSilentModeIOS: true,
+        });
         const { sound } = await Audio.Sound.createAsync(
-          { uri: stepAudioUrl },
-          { shouldPlay: false, shouldCorrectPitch: true },
+          { uri: playableUrl },
+          {
+            shouldPlay: isPlayingRef.current,
+            rate: speed,
+            shouldCorrectPitch: true,
+          },
         );
         if (mounted) {
           soundRef.current = sound;
