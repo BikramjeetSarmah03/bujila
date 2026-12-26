@@ -11,7 +11,7 @@ import {
   type TeachPipResponse,
 } from "@bujila/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Audio } from "expo-av";
+import { Audio, InterruptionModeAndroid } from "expo-av";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   ChevronLeft,
@@ -363,10 +363,12 @@ export default function EpisodePlayerScreen() {
       }
       try {
         setAudioStatus("Loading voice...");
+        await Audio.setIsEnabledAsync(true);
         await Audio.setAudioModeAsync({
           allowsRecordingIOS: false,
           playsInSilentModeIOS: true,
           staysActiveInBackground: false,
+          interruptionModeAndroid: InterruptionModeAndroid.DuckOthers,
           shouldDuckAndroid: true,
           playThroughEarpieceAndroid: false,
         });
@@ -381,7 +383,12 @@ export default function EpisodePlayerScreen() {
           await sound.setRateAsync(speedRef.current, true).catch(() => {});
         }
         if (isPlayingRef.current) {
-          await sound.playAsync();
+          try {
+            await sound.playAsync();
+          } catch {
+            await new Promise<void>((r) => setTimeout(r, 300));
+            await sound.playAsync();
+          }
           setAudioStatus("Speaking");
         } else {
           setAudioStatus("Paused");
