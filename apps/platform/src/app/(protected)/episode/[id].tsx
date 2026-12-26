@@ -30,6 +30,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
+  Easing,
   Image,
   Modal,
   ScrollView,
@@ -149,37 +150,34 @@ export default function EpisodePlayerScreen() {
     if (!isPlaying || stageMode !== "lesson") return;
     const timer = setInterval(() => {
       setEmotionIdx((i) => (i + 1) % 5);
-    }, 1800);
+    }, 3800);
     return () => clearInterval(timer);
   }, [isPlaying, stageMode]);
 
   useEffect(() => {
     const spots = [
       { x: 0, y: 0 },
-      { x: -195, y: -8 },
-      { x: -10, y: -135 },
-      { x: -105, y: -15 },
-      { x: -210, y: -120 },
+      { x: -75, y: -6 },
+      { x: -145, y: 0 },
+      { x: -40, y: -12 },
     ];
-    const target = spots[(stepIdx + emotionIdx) % spots.length] ?? {
-      x: 0,
-      y: 0,
-    };
+    const target = spots[stepIdx % spots.length] ?? { x: 0, y: 0 };
+    const easing = Easing.inOut(Easing.ease);
     Animated.parallel([
-      Animated.spring(mascotX, {
+      Animated.timing(mascotX, {
         toValue: target.x,
+        duration: 1500,
+        easing,
         useNativeDriver: true,
-        friction: 6,
-        tension: 45,
       }),
-      Animated.spring(mascotY, {
+      Animated.timing(mascotY, {
         toValue: target.y,
+        duration: 1500,
+        easing,
         useNativeDriver: true,
-        friction: 6,
-        tension: 45,
       }),
     ]).start();
-  }, [stepIdx, emotionIdx, mascotX, mascotY]);
+  }, [stepIdx, mascotX, mascotY]);
 
   useEffect(() => {
     if (!isPlaying || stageMode !== "lesson") {
@@ -188,41 +186,48 @@ export default function EpisodePlayerScreen() {
       mascotTilt.setValue(0);
       return;
     }
+    const ease = Easing.inOut(Easing.sin);
     const loop = Animated.loop(
       Animated.parallel([
         Animated.sequence([
           Animated.timing(mascotBob, {
-            toValue: -10,
-            duration: 380,
+            toValue: -5,
+            duration: 1400,
+            easing: ease,
             useNativeDriver: true,
           }),
           Animated.timing(mascotBob, {
             toValue: 0,
-            duration: 380,
+            duration: 1400,
+            easing: ease,
             useNativeDriver: true,
           }),
         ]),
         Animated.sequence([
           Animated.timing(mascotScale, {
-            toValue: 1.08,
-            duration: 380,
+            toValue: 1.03,
+            duration: 1400,
+            easing: ease,
             useNativeDriver: true,
           }),
           Animated.timing(mascotScale, {
-            toValue: 0.97,
-            duration: 380,
+            toValue: 0.99,
+            duration: 1400,
+            easing: ease,
             useNativeDriver: true,
           }),
         ]),
         Animated.sequence([
           Animated.timing(mascotTilt, {
-            toValue: 1,
-            duration: 380,
+            toValue: 0.5,
+            duration: 1400,
+            easing: ease,
             useNativeDriver: true,
           }),
           Animated.timing(mascotTilt, {
-            toValue: -1,
-            duration: 380,
+            toValue: -0.5,
+            duration: 1400,
+            easing: ease,
             useNativeDriver: true,
           }),
         ]),
