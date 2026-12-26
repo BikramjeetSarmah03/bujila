@@ -60,6 +60,14 @@ export interface UsageSummary {
   totalTokens: number;
   totalCharacters: number;
   totalCreditsUsed: number;
+  totalCostInr: number;
+}
+
+export interface UsageWallet {
+  startingCreditsInr: number;
+  totalSpentInr: number;
+  remainingCreditsInr: number;
+  updatedAt: string | null;
 }
 
 export interface UsageBreakdownRow {
@@ -71,6 +79,7 @@ export interface UsageBreakdownRow {
   totalTokens: number;
   charactersUsed: number;
   creditsUsed: number;
+  costInr: number;
 }
 
 export interface AiUsageLogRow {
@@ -84,6 +93,7 @@ export interface AiUsageLogRow {
   totalTokens: number;
   charactersUsed: number;
   creditsUsed: number;
+  costInr: number;
   latencyMs: number;
   status: string;
   details: string | null;
@@ -91,6 +101,7 @@ export interface AiUsageLogRow {
 }
 
 export interface AdminUsageResponse {
+  wallet: UsageWallet;
   summary: UsageSummary;
   byProduct: UsageBreakdownRow[];
   byFeature: UsageBreakdownRow[];

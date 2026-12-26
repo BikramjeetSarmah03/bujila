@@ -8,6 +8,39 @@ export interface UsageContext {
   details?: string;
 }
 
+/**
+ * Estimates INR cost using published Sarvam AI Pay-as-you-go rates:
+ * - Sarvam-105B: ₹10 / 1M input tokens, ₹25 / 1M output tokens
+ * - Bulbul TTS: ₹3 / 1,000 characters
+ * - Mayura Translate: ₹2 / 1,000 characters
+ * - Document AI: ₹5 / 1,000 characters
+ * - Saaras STT / Dictate: ~₹0.49 / min (~₹0.05 per short utterance if duration unknown)
+ */
+export function estimateSarvamCostInr(params: {
+  product: string;
+  inputTokens: number;
+  outputTokens: number;
+  charactersUsed: number;
+}): number {
+  const { product, inputTokens, outputTokens, charactersUsed } = params;
+  if (product === "sarvam-105b" || product === "sarvam-prism") {
+    return inputTokens * 0.00001 + outputTokens * 0.000025;
+  }
+  if (product === "bulbul:v2") {
+    return (charactersUsed / 1000) * 3.0;
+  }
+  if (product === "mayura:v1") {
+    return (charactersUsed / 1000) * 2.0;
+  }
+  if (product === "document-ai") {
+    return (charactersUsed / 1000) * 5.0;
+  }
+  if (product === "saaras:v2" || product === "dictate") {
+    return Math.max(0.05, (charactersUsed / 1000) * 0.49);
+  }
+  return inputTokens * 0.000012 + outputTokens * 0.000048;
+}
+
 export async function recordAiUsage(params: {
   provider: "sarvam" | "openai" | "fallback";
   product:
@@ -25,8 +58,9 @@ export async function recordAiUsage(params: {
   totalTokens?: number;
   charactersUsed?: number;
   creditsUsed?: number;
+  costInr?: number;
   latencyMs?: number;
-  status: "success" | "fallback" | "error";
+  status: "success" | "fallback" | "error" | "quota_exhausted";
   usageContext?: UsageContext;
 }) {
   try {
@@ -35,16 +69,18 @@ export async function recordAiUsage(params: {
     const totalTokens = params.totalTokens ?? inputTokens + outputTokens;
     const charactersUsed = params.charactersUsed ?? 0;
 
-    // Transparent credit estimate if provider API doesn't return explicit credit field
-    const computedCredits =
-      params.creditsUsed ??
+    const costInr =
+      params.costInr ??
       Number(
-        (
-          inputTokens * 0.00001 +
-          outputTokens * 0.00003 +
-          charactersUsed * 0.000015
-        ).toFixed(6),
+        estimateSarvamCostInr({
+          product: params.product,
+          inputTokens,
+          outputTokens,
+          charactersUsed,
+        }).toFixed(6),
       );
+    // Sarvam prepaid credits are denominated 1:1 in ₹
+    const computedCredits = params.creditsUsed ?? costInr;
 
     await db.insert(aiUsageLogs).values({
       provider: params.provider,
@@ -56,6 +92,7 @@ export async function recordAiUsage(params: {
       totalTokens,
       charactersUsed,
       creditsUsed: computedCredits,
+      costInr,
       latencyMs: params.latencyMs ?? 0,
       status: params.status,
       userId: params.usageContext?.userId ?? null,

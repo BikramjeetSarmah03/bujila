@@ -111,6 +111,20 @@ export function useAdminUsage() {
   });
 }
 
+export function useUpdateWalletBalance() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (startingCreditsInr: number) =>
+      apiFetch("/api/admin/usage/wallet", {
+        method: "PATCH",
+        body: JSON.stringify({ startingCreditsInr }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-usage"] });
+    },
+  });
+}
+
 export function useAdminEpisodeDetail(id: string | null) {
   return useQuery({
     queryKey: ["admin-episode-detail", id],

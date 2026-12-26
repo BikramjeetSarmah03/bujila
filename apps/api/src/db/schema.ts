@@ -333,10 +333,19 @@ export const aiUsageLogs = pgTable("ai_usage_logs", {
   totalTokens: integer("total_tokens").notNull().default(0),
   charactersUsed: integer("characters_used").notNull().default(0),
   creditsUsed: doublePrecision("credits_used").notNull().default(0),
+  costInr: doublePrecision("cost_inr").notNull().default(0),
   latencyMs: integer("latency_ms").notNull().default(0),
-  status: text("status").notNull().default("success"), // success | fallback | error
+  status: text("status").notNull().default("success"), // success | fallback | error | quota_exhausted
   userId: text("user_id"),
   episodeId: uuid("episode_id"),
   details: text("details"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const aiWallet = pgTable("ai_wallet", {
+  id: text("id").primaryKey().default("sarvam_main"),
+  startingCreditsInr: doublePrecision("starting_credits_inr")
+    .notNull()
+    .default(100),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });

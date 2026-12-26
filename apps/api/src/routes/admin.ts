@@ -6,6 +6,7 @@ import { z } from "zod";
 import { db } from "../db/index.js";
 import {
   aiUsageLogs,
+  aiWallet,
   chapters,
   courses,
   episodeProgress,
@@ -342,20 +343,27 @@ adminRoutes.post(
 
 /**
  * GET /api/admin/usage
- * Token, character, credit, and per-request AI spend breakdown ("where it went").
+ * Token, character, credit, ₹ cost, wallet balance, and per-request AI spend breakdown.
  */
 adminRoutes.get("/usage", async (c) => {
-  const logs = await db
+  const allLogs = await db
     .select()
     .from(aiUsageLogs)
-    .orderBy(desc(aiUsageLogs.createdAt))
-    .limit(100);
+    .orderBy(desc(aiUsageLogs.createdAt));
+
+  const [walletRow] = await db
+    .select()
+    .from(aiWallet)
+    .where(eq(aiWallet.id, "sarvam_main"));
+
+  const startingCreditsInr = walletRow?.startingCreditsInr ?? 100;
 
   let totalInputTokens = 0;
   let totalOutputTokens = 0;
   let totalTokens = 0;
   let totalCharacters = 0;
   let totalCreditsUsed = 0;
+  let totalCostInr = 0;
   let sarvamRequests = 0;
 
   const productMap = new Map<
@@ -368,6 +376,7 @@ adminRoutes.get("/usage", async (c) => {
       totalTokens: number;
       charactersUsed: number;
       creditsUsed: number;
+      costInr: number;
     }
   >();
 
@@ -381,15 +390,17 @@ adminRoutes.get("/usage", async (c) => {
       totalTokens: number;
       charactersUsed: number;
       creditsUsed: number;
+      costInr: number;
     }
   >();
 
-  for (const row of logs) {
+  for (const row of allLogs) {
     totalInputTokens += row.inputTokens;
     totalOutputTokens += row.outputTokens;
     totalTokens += row.totalTokens;
     totalCharacters += row.charactersUsed;
     totalCreditsUsed += row.creditsUsed;
+    totalCostInr += row.costInr;
     if (row.provider === "sarvam") sarvamRequests += 1;
 
     const prod = productMap.get(row.product) ?? {
@@ -400,6 +411,7 @@ adminRoutes.get("/usage", async (c) => {
       totalTokens: 0,
       charactersUsed: 0,
       creditsUsed: 0,
+      costInr: 0,
     };
     prod.requests += 1;
     prod.inputTokens += row.inputTokens;
@@ -407,6 +419,7 @@ adminRoutes.get("/usage", async (c) => {
     prod.totalTokens += row.totalTokens;
     prod.charactersUsed += row.charactersUsed;
     prod.creditsUsed += row.creditsUsed;
+    prod.costInr += row.costInr;
     productMap.set(row.product, prod);
 
     const feat = featureMap.get(row.feature) ?? {
@@ -417,6 +430,7 @@ adminRoutes.get("/usage", async (c) => {
       totalTokens: 0,
       charactersUsed: 0,
       creditsUsed: 0,
+      costInr: 0,
     };
     feat.requests += 1;
     feat.inputTokens += row.inputTokens;
@@ -424,24 +438,71 @@ adminRoutes.get("/usage", async (c) => {
     feat.totalTokens += row.totalTokens;
     feat.charactersUsed += row.charactersUsed;
     feat.creditsUsed += row.creditsUsed;
+    feat.costInr += row.costInr;
     featureMap.set(row.feature, feat);
   }
 
+  const remainingCreditsInr = Number(
+    Math.max(0, startingCreditsInr - totalCostInr).toFixed(4),
+  );
+
   return c.json({
+    wallet: {
+      startingCreditsInr,
+      totalSpentInr: Number(totalCostInr.toFixed(4)),
+      remainingCreditsInr,
+      updatedAt: walletRow?.updatedAt ?? null,
+    },
     summary: {
-      totalRequests: logs.length,
+      totalRequests: allLogs.length,
       sarvamRequests,
       totalInputTokens,
       totalOutputTokens,
       totalTokens,
       totalCharacters,
-      totalCreditsUsed: Number(totalCreditsUsed.toFixed(6)),
+      totalCreditsUsed: Number(totalCreditsUsed.toFixed(4)),
+      totalCostInr: Number(totalCostInr.toFixed(4)),
     },
     byProduct: Array.from(productMap.values()),
     byFeature: Array.from(featureMap.values()),
-    recentLogs: logs,
+    recentLogs: allLogs.slice(0, 100),
   });
 });
+
+/**
+ * PATCH /api/admin/usage/wallet
+ * Updates the baseline Sarvam prepaid balance (₹ / credits) to match Sarvam Billing.
+ */
+adminRoutes.patch(
+  "/usage/wallet",
+  zValidator(
+    "json",
+    z.object({
+      startingCreditsInr: z.number().min(0).max(1_000_000),
+    }),
+  ),
+  async (c) => {
+    const { startingCreditsInr } = c.req.valid("json");
+    const [existing] = await db
+      .select()
+      .from(aiWallet)
+      .where(eq(aiWallet.id, "sarvam_main"));
+
+    if (existing) {
+      await db
+        .update(aiWallet)
+        .set({ startingCreditsInr, updatedAt: new Date() })
+        .where(eq(aiWallet.id, "sarvam_main"));
+    } else {
+      await db.insert(aiWallet).values({
+        id: "sarvam_main",
+        startingCreditsInr,
+      });
+    }
+
+    return c.json({ ok: true, startingCreditsInr });
+  },
+);
 
 /**
  * GET /api/admin/reports
