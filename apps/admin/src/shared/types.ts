@@ -11,6 +11,7 @@ export interface OverviewStats {
 
 export interface EpisodeSummary {
   id: string;
+  chapterId: string;
   title: string;
   slug: string;
   chapterTitle: string;
@@ -48,6 +49,7 @@ export interface CourseOption {
 
 export interface ChapterOption {
   id: string;
+  courseId?: string;
   title: string;
   courseTitle: string;
 }

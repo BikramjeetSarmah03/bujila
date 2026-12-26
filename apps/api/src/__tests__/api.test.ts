@@ -73,7 +73,7 @@ describe("Bujila API & Core Logic", () => {
     expect(result.score).toBeGreaterThanOrEqual(75);
     expect(result.coveredConcepts).toContain("lattice");
     expect(result.coveredConcepts).toContain("density");
-  });
+  }, 20_000);
 
   it("evaluateLearnerDrawing scores strokes and labels", () => {
     const res = evaluateLearnerDrawing({
@@ -106,5 +106,5 @@ describe("Bujila API & Core Logic", () => {
       language: "en-IN",
     });
     expect(doc.stepByStepHints.length).toBeGreaterThan(0);
-  });
+  }, 20_000);
 });

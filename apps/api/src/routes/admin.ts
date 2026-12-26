@@ -93,6 +93,7 @@ adminRoutes.get("/episodes", async (c) => {
     })),
     chapters: allChapters.map((ch) => ({
       id: ch.id,
+      courseId: ch.courseId,
       title: ch.title,
       courseTitle: courseMap.get(ch.courseId)?.title ?? "Science",
     })),

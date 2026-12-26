@@ -13,6 +13,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Audio } from "expo-av";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import {
+  ChevronLeft,
   ChevronRight,
   Flag,
   Hand,
@@ -22,10 +23,11 @@ import {
   RotateCcw,
   Square,
   Volume2,
-} from "lucide-react-native";
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   Modal,
   ScrollView,
   StyleSheet,
@@ -423,30 +425,92 @@ export default function EpisodePlayerScreen() {
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <View style={styles.topBar}>
-        <Text style={styles.epTitle} numberOfLines={1}>
-          {ep.title}
-        </Text>
+        <TouchableOpacity
+          onPress={() => router.back()}
+          style={styles.headerIconBtn}
+        >
+          <ChevronLeft size={18} color={THEME.text} />
+        </TouchableOpacity>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.epTitle} numberOfLines={1}>
+            {ep.title}
+          </Text>
+          {stageMode === "lesson" && step && (
+            <Text style={styles.stepSub}>
+              Step {step.stepOrder} of {ep.steps.length} • {step.title}
+            </Text>
+          )}
+        </View>
+        <TouchableOpacity style={styles.headerChip} onPress={cycleSpeed}>
+          <Text style={styles.headerChipText}>{speed}x</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.headerChip, simplerMode && styles.ctrlActive]}
+          onPress={toggleSimplerMode}
+        >
+          <Text
+            style={[styles.headerChipText, simplerMode && { color: "#FFFFFF" }]}
+          >
+            Simpler
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => router.back()}
+          style={styles.headerIconBtn}
+        >
+          <ChevronLeft size={18} color={THEME.text} />
+        </TouchableOpacity>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.epTitle} numberOfLines={1}>
+            {ep.title}
+          </Text>
+          {stageMode === "lesson" && step && (
+            <Text style={styles.stepSub}>
+              Step {step.stepOrder} of {ep.steps.length} • {step.title}
+            </Text>
+          )}
+        </View>
+        <TouchableOpacity style={styles.headerChip} onPress={cycleSpeed}>
+          <Text style={styles.headerChipText}>{speed}x</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.headerChip, simplerMode && styles.ctrlActive]}
+          onPress={toggleSimplerMode}
+        >
+          <Text
+            style={[
+              styles.headerChipText,
+              simplerMode && { color: "#FFFFFF" },
+            ]}
+          >
+            Simpler
+          </Text>
+        </TouchableOpacity>
         <TouchableOpacity
           onPress={() => setReportOpen(true)}
-          style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
+          style={styles.headerReportBtn}
         >
           <Flag size={14} color={THEME.danger} />
-          <Text style={styles.reportLink}>Report</Text>
         </TouchableOpacity>
       </View>
 
       {stageMode === "lesson" && step && (
         <View style={styles.section}>
-          <MascotAvatar
-            character="guru"
-            status={isPlaying ? "speaking" : "paused"}
-            subtitle={`Step ${step.stepOrder} of ${ep.steps.length}: ${step.title}`}
-          />
-
-          <WhiteboardCanvas
-            blocks={step.whiteboardBlocks}
-            currentMs={currentMs}
-          />
+          <View style={styles.whiteboardWrap}>
+            <WhiteboardCanvas
+              blocks={step.whiteboardBlocks}
+              currentMs={currentMs}
+            />
+            <Image
+              source={
+                isPlaying
+                  ? require("@bujila/assets/mascot/bujila/poses/bujila-speaking.png")
+                  : require("@bujila/assets/mascot/bujila/poses/bujila-teaching-chalk.png")
+              }
+              style={styles.boardTeacher}
+              resizeMode="contain"
+            />
+          </View>
 
           <View style={styles.captionBox}>
             <Text style={styles.captionText}>{activeCaption}</Text>
@@ -475,21 +539,6 @@ export default function EpisodePlayerScreen() {
               }}
             >
               <RotateCcw size={16} color={THEME.text} />
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.ctrlBtn} onPress={cycleSpeed}>
-              <Text style={styles.ctrlText}>{speed}x</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.ctrlBtn, simplerMode && styles.ctrlActive]}
-              onPress={toggleSimplerMode}
-            >
-              <Text
-                style={[styles.ctrlText, simplerMode && { color: "#FFFFFF" }]}
-              >
-                Simpler
-              </Text>
             </TouchableOpacity>
           </View>
 
@@ -890,11 +939,55 @@ const styles = StyleSheet.create({
   },
   topBar: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
+    gap: 8,
   },
-  epTitle: { fontSize: 18, fontWeight: "800", color: THEME.text, flex: 1 },
-  reportLink: { fontSize: 13, fontWeight: "800", color: THEME.danger },
+  headerIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: THEME.track,
+    backgroundColor: THEME.card,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  epTitle: { fontSize: 16, fontWeight: "800", color: THEME.text },
+  stepSub: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: THEME.muted,
+    marginTop: 1,
+  },
+  headerChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: THEME.track,
+    backgroundColor: THEME.card,
+  },
+  headerChipText: { fontSize: 12, fontWeight: "800", color: THEME.text },
+  headerReportBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: "#FECACA",
+    backgroundColor: "#FEF2F2",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  whiteboardWrap: {
+    position: "relative",
+  },
+  boardTeacher: {
+    position: "absolute",
+    right: 8,
+    bottom: 6,
+    width: 62,
+    height: 62,
+  },
   section: { gap: 12 },
   captionBox: {
     backgroundColor: THEME.card,
