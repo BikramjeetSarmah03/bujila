@@ -444,80 +444,57 @@ export default function EpisodePlayerScreen() {
             {ep.title}
           </Text>
           {stageMode === "lesson" && step && (
-            <Text style={styles.stepSub}>
+            <Text style={styles.stepSub} numberOfLines={1}>
               Step {step.stepOrder} of {ep.steps.length} • {step.title}
             </Text>
           )}
         </View>
-        <TouchableOpacity
-          style={styles.headerChip}
-          onPress={() => setLangModalOpen(true)}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <Globe size={12} color={THEME.primary} />
-            <Text style={styles.headerChipText}>
-              {preferredLanguage.split("-")[0]?.toUpperCase() ?? "EN"}
-            </Text>
-          </View>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.headerChip} onPress={cycleSpeed}>
-          <Text style={styles.headerChipText}>{speed}x</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.headerChip, simplerMode && styles.ctrlActive]}
-          onPress={toggleSimplerMode}
-        >
-          <Text
-            style={[styles.headerChipText, simplerMode && { color: "#FFFFFF" }]}
-          >
-            Simpler
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={styles.headerIconBtn}
-        >
-          <ChevronLeft size={18} color={THEME.text} />
-        </TouchableOpacity>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.epTitle} numberOfLines={1}>
-            {ep.title}
-          </Text>
-          {stageMode === "lesson" && step && (
-            <Text style={styles.stepSub}>
-              Step {step.stepOrder} of {ep.steps.length} • {step.title}
-            </Text>
-          )}
-        </View>
-        <TouchableOpacity
-          style={styles.headerChip}
-          onPress={() => setLangModalOpen(true)}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <Globe size={12} color={THEME.primary} />
-            <Text style={styles.headerChipText}>
-              {preferredLanguage.split("-")[0]?.toUpperCase() ?? "EN"}
-            </Text>
-          </View>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.headerChip} onPress={cycleSpeed}>
-          <Text style={styles.headerChipText}>{speed}x</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.headerChip, simplerMode && styles.ctrlActive]}
-          onPress={toggleSimplerMode}
-        >
-          <Text
-            style={[styles.headerChipText, simplerMode && { color: "#FFFFFF" }]}
-          >
-            Simpler
-          </Text>
-        </TouchableOpacity>
         <TouchableOpacity
           onPress={() => setReportOpen(true)}
           style={styles.headerReportBtn}
         >
           <Flag size={14} color={THEME.danger} />
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.subHeaderRow}>
+        <View style={styles.progressTrack}>
+          <View
+            style={[
+              styles.progressFill,
+              {
+                width: `${
+                  stageMode === "lesson" && step
+                    ? Math.round((step.stepOrder / ep.steps.length) * 100)
+                    : 100
+                }%`,
+              },
+            ]}
+          />
+        </View>
+        <TouchableOpacity
+          style={styles.headerChip}
+          onPress={() => setLangModalOpen(true)}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <Globe size={12} color={THEME.primary} />
+            <Text style={styles.headerChipText}>
+              {preferredLanguage.split("-")[0]?.toUpperCase() ?? "EN"}
+            </Text>
+          </View>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.headerChip} onPress={cycleSpeed}>
+          <Text style={styles.headerChipText}>{speed}x</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.headerChip, simplerMode && styles.ctrlActive]}
+          onPress={toggleSimplerMode}
+        >
+          <Text
+            style={[styles.headerChipText, simplerMode && { color: "#FFFFFF" }]}
+          >
+            Simpler
+          </Text>
         </TouchableOpacity>
       </View>
 
@@ -1046,15 +1023,35 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  subHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  progressTrack: {
+    flex: 1,
+    height: 10,
+    borderRadius: 999,
+    backgroundColor: THEME.track,
+    overflow: "hidden",
+  },
+  progressFill: {
+    height: "100%",
+    borderRadius: 999,
+    backgroundColor: THEME.primary,
+  },
   whiteboardWrap: {
     position: "relative",
+    overflow: "visible",
+    marginBottom: 8,
   },
   boardTeacher: {
     position: "absolute",
     right: 8,
-    bottom: 6,
-    width: 62,
-    height: 62,
+    bottom: -18,
+    width: 82,
+    height: 82,
+    zIndex: 10,
   },
   section: { gap: 12 },
   captionBox: {
@@ -1062,7 +1059,8 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: THEME.track,
     borderRadius: 18,
-    padding: 12,
+    padding: 14,
+    paddingRight: 20,
   },
   captionText: {
     color: THEME.text,

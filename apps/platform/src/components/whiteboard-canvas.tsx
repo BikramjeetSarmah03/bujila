@@ -56,7 +56,7 @@ export const WhiteboardCanvas: React.FC<Props> = ({
 
   return (
     <View style={styles.container}>
-      <Svg viewBox="0 0 1000 600" width="100%" height={230}>
+      <Svg viewBox="0 0 1000 600" width="100%" height={265}>
         <Rect x={0} y={0} width={1000} height={600} fill="#FFFDF8" rx={16} />
         {blocks.map((block) => {
           const progress = getBlockProgress(block, currentMs);
