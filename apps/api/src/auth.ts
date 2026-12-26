@@ -27,7 +27,22 @@ export const auth = betterAuth({
   }),
   secret: env.BETTER_AUTH_SECRET,
   baseURL: env.BETTER_AUTH_URL,
-  trustedOrigins: env.CORS_ORIGINS.split(",").map((s) => s.trim()),
+  trustedOrigins: (request) => {
+    const origins = env.CORS_ORIGINS.split(",").map((s) => s.trim());
+    origins.push(env.BETTER_AUTH_URL);
+    const reqOrigin = request?.headers.get("origin");
+    if (
+      reqOrigin &&
+      (reqOrigin.startsWith("http://localhost:") ||
+        reqOrigin.startsWith("http://127.0.0.1:") ||
+        reqOrigin.startsWith("http://10.") ||
+        reqOrigin.startsWith("http://192.168.") ||
+        reqOrigin.startsWith("exp://"))
+    ) {
+      origins.push(reqOrigin);
+    }
+    return origins;
+  },
   emailAndPassword: {
     enabled: true,
     requireEmailVerification: false,
