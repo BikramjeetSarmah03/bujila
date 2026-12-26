@@ -41,9 +41,8 @@ export async function synthesizeSpeech(params: {
 
   if (env.SARVAM_API_KEY) {
     try {
-      const response = await fetch(
-        `${env.SARVAM_API_BASE_URL}/text-to-speech`,
-        {
+      const callBulbul = async (langCode: string) =>
+        fetch(`${env.SARVAM_API_BASE_URL}/text-to-speech`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -51,12 +50,17 @@ export async function synthesizeSpeech(params: {
           },
           body: JSON.stringify({
             text: textSlice,
-            target_language_code: languageCode,
+            target_language_code: langCode,
             speaker: speakerName,
             model: "bulbul:v3",
           }),
-        },
-      );
+        });
+
+      let response = await callBulbul(languageCode);
+      // Assamese (as-IN) may require beta access on bulbul:v3; fall back to bn-IN (shared Eastern Nagari script)
+      if (response.status === 400 && languageCode === "as-IN") {
+        response = await callBulbul("bn-IN");
+      }
 
       if (response.ok) {
         const data = (await response.json()) as { audios?: string[] };

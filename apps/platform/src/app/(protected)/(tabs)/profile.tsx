@@ -4,7 +4,8 @@ import {
   useLearnerMe,
   useUpdatePreferences,
 } from "@/hooks/use-learner";
-import { THEME } from "@bujila/shared";
+import { useBujilaStore } from "@/stores/use-bujila-store";
+import { SUPPORTED_LANGUAGES, THEME } from "@bujila/shared";
 import { useRouter } from "expo-router";
 import { Award, Flame, Star } from "lucide-react-native";
 import {
@@ -23,6 +24,8 @@ export default function ProfileScreen() {
   const { data } = useLearnerMe();
   const prefMutation = useUpdatePreferences();
   const deleteMutation = useDeleteAccount(() => router.replace("/(public)"));
+  const preferredLanguage = useBujilaStore((s) => s.preferredLanguage);
+  const setPreferredLanguage = useBujilaStore((s) => s.setPreferredLanguage);
 
   const profile = data?.profile;
 
@@ -74,6 +77,46 @@ export default function ProfileScreen() {
           ))}
         </View>
       </View>
+
+      <BujilaCard>
+        <Text style={styles.sectionLabel}>
+          VOICE & LESSON LANGUAGE (10 LANGUAGES)
+        </Text>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {SUPPORTED_LANGUAGES.map((lang) => {
+            const active =
+              (preferredLanguage || profile?.preferredLanguage || "en-IN") ===
+              lang.code;
+            return (
+              <TouchableOpacity
+                key={lang.code}
+                onPress={() => {
+                  setPreferredLanguage(lang.code);
+                  prefMutation.mutate({ preferredLanguage: lang.code });
+                }}
+                style={{
+                  paddingHorizontal: 12,
+                  paddingVertical: 7,
+                  borderRadius: 999,
+                  borderWidth: 2,
+                  borderColor: active ? THEME.primary : THEME.track,
+                  backgroundColor: active ? THEME.primary : THEME.card,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: "800",
+                    color: active ? "#FFFFFF" : THEME.text,
+                  }}
+                >
+                  {lang.label} ({lang.nativeLabel})
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </BujilaCard>
 
       <BujilaCard>
         <Text style={styles.sectionLabel}>ACCESSIBILITY & DATA SAVER</Text>

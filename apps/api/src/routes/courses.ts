@@ -10,8 +10,13 @@ import {
   quizQuestions,
 } from "../db/schema.js";
 import { type AppEnv, requireAuth } from "../middleware/auth.js";
-import { resolveMediaUrl } from "../services/r2.js";
+import {
+  getMediaObject,
+  putMediaObject,
+  resolveMediaUrl,
+} from "../services/r2.js";
 import { translateWithMayura } from "../services/sarvam-adapters.js";
+import { synthesizeSpeech } from "../services/sarvam.js";
 
 export const courseRoutes = new Hono<AppEnv>();
 
@@ -132,21 +137,61 @@ courseRoutes.get("/episodes/:id", requireAuth, async (c) => {
     steps.map(async (s) => {
       let narrationText = s.narrationText;
       let simplerText = s.simplerText;
+      let audioKey = s.audioR2Key;
+      let captions = s.captionsJson;
+
       if (targetLang && targetLang !== s.language) {
         const [nRes, simRes] = await Promise.all([
           translateWithMayura({
             text: s.narrationText,
             sourceLanguage: s.language,
             targetLanguage: targetLang,
+            usageContext: {
+              feature: "playback.translate",
+              userId: authUser.id,
+              episodeId: episode.id,
+              details: `${episode.slug} (${targetLang})`,
+            },
           }),
           translateWithMayura({
             text: s.simplerText,
             sourceLanguage: s.language,
             targetLanguage: targetLang,
+            usageContext: {
+              feature: "playback.translate",
+              userId: authUser.id,
+              episodeId: episode.id,
+              details: `${episode.slug} (${targetLang})`,
+            },
           }),
         ]);
         narrationText = nRes.translatedText;
         simplerText = simRes.translatedText;
+        captions = [{ startMs: 0, endMs: s.durationMs, text: narrationText }];
+
+        const regionalKey = `episodes/${episode.slug}/step-${s.stepOrder}-${targetLang}.wav`;
+        const cached = await getMediaObject(regionalKey);
+        if (cached) {
+          audioKey = regionalKey;
+        } else {
+          const tts = await synthesizeSpeech({
+            text: narrationText,
+            language: targetLang,
+            speaker: "guru",
+            usageContext: {
+              feature: "playback.regional_tts",
+              userId: authUser.id,
+              episodeId: episode.id,
+              details: `${episode.slug} step ${s.stepOrder} (${targetLang})`,
+            },
+          });
+          const stored = await putMediaObject(
+            regionalKey,
+            tts.audioBuffer,
+            tts.contentType,
+          );
+          audioKey = stored.key;
+        }
       }
 
       return {
@@ -156,9 +201,9 @@ courseRoutes.get("/episodes/:id", requireAuth, async (c) => {
         title: s.title,
         narrationText,
         simplerText,
-        captions: s.captionsJson,
+        captions,
         whiteboardBlocks: s.whiteboardJson,
-        audioUrl: resolveMediaUrl(s.audioR2Key),
+        audioUrl: resolveMediaUrl(audioKey),
         durationMs: s.durationMs,
         language: targetLang ?? s.language,
         sourceRef: s.sourceRef,
@@ -169,6 +214,7 @@ courseRoutes.get("/episodes/:id", requireAuth, async (c) => {
   return c.json({
     episode: {
       ...episode,
+      language: targetLang ?? episode.language,
       steps: translatedSteps,
       quizQuestions: questions.map((q) => ({
         id: q.id,

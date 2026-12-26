@@ -29,17 +29,19 @@ export async function translateWithMayura(params: {
   const client = getSarvamClient();
   if (client) {
     try {
+      const modelToUse =
+        target === "as-IN" ? "sarvam-translate:v1" : "mayura:v1";
       const res = await client.text.translate({
         input: params.text.slice(0, 1000),
         source_language_code: source as never,
         target_language_code: target as never,
-        model: "mayura:v1",
+        model: modelToUse as never,
       });
       if (res.translated_text) {
         await recordAiUsage({
           provider: "sarvam",
           product: "mayura:v1",
-          model: "mayura:v1",
+          model: modelToUse,
           charactersUsed: chars,
           latencyMs: Date.now() - startedAt,
           status: "success",

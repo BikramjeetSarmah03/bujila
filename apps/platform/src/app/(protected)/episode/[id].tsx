@@ -6,6 +6,7 @@ import { API_BASE, apiClient, mobileFetch } from "@/utils/api-client";
 import {
   type EpisodeStepDto,
   type RaiseHandResponse,
+  SUPPORTED_LANGUAGES,
   THEME,
   type TeachPipResponse,
 } from "@bujila/shared";
@@ -16,6 +17,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Flag,
+  Globe,
   Hand,
   Mic,
   Pause,
@@ -73,10 +75,16 @@ export default function EpisodePlayerScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
+  const preferredLanguage = useBujilaStore((s) => s.preferredLanguage);
+  const setPreferredLanguage = useBujilaStore((s) => s.setPreferredLanguage);
+  const [langModalOpen, setLangModalOpen] = useState(false);
+
   const { data, isLoading } = useQuery({
-    queryKey: ["episode", id],
+    queryKey: ["episode", id, preferredLanguage],
     queryFn: () =>
-      mobileFetch<EpisodeDetailResponse>(`/api/courses/episodes/${id}`),
+      mobileFetch<EpisodeDetailResponse>(
+        `/api/courses/episodes/${id}?lang=${encodeURIComponent(preferredLanguage)}`,
+      ),
     enabled: Boolean(id),
   });
 
@@ -441,6 +449,17 @@ export default function EpisodePlayerScreen() {
             </Text>
           )}
         </View>
+        <TouchableOpacity
+          style={styles.headerChip}
+          onPress={() => setLangModalOpen(true)}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <Globe size={12} color={THEME.primary} />
+            <Text style={styles.headerChipText}>
+              {preferredLanguage.split("-")[0]?.toUpperCase() ?? "EN"}
+            </Text>
+          </View>
+        </TouchableOpacity>
         <TouchableOpacity style={styles.headerChip} onPress={cycleSpeed}>
           <Text style={styles.headerChipText}>{speed}x</Text>
         </TouchableOpacity>
@@ -470,6 +489,17 @@ export default function EpisodePlayerScreen() {
             </Text>
           )}
         </View>
+        <TouchableOpacity
+          style={styles.headerChip}
+          onPress={() => setLangModalOpen(true)}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <Globe size={12} color={THEME.primary} />
+            <Text style={styles.headerChipText}>
+              {preferredLanguage.split("-")[0]?.toUpperCase() ?? "EN"}
+            </Text>
+          </View>
+        </TouchableOpacity>
         <TouchableOpacity style={styles.headerChip} onPress={cycleSpeed}>
           <Text style={styles.headerChipText}>{speed}x</Text>
         </TouchableOpacity>
@@ -478,10 +508,7 @@ export default function EpisodePlayerScreen() {
           onPress={toggleSimplerMode}
         >
           <Text
-            style={[
-              styles.headerChipText,
-              simplerMode && { color: "#FFFFFF" },
-            ]}
+            style={[styles.headerChipText, simplerMode && { color: "#FFFFFF" }]}
           >
             Simpler
           </Text>
@@ -886,6 +913,47 @@ export default function EpisodePlayerScreen() {
                 </Text>
               </TouchableOpacity>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Language Picker Modal */}
+      <Modal visible={langModalOpen} transparent animationType="fade">
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.cardTitle}>Choose Voice & Lesson Language</Text>
+            <ScrollView style={{ maxHeight: 320 }}>
+              <View style={{ gap: 8 }}>
+                {SUPPORTED_LANGUAGES.map((lang) => {
+                  const active = preferredLanguage === lang.code;
+                  return (
+                    <TouchableOpacity
+                      key={lang.code}
+                      onPress={() => {
+                        setPreferredLanguage(lang.code);
+                        setLangModalOpen(false);
+                      }}
+                      style={[styles.optBtn, active && styles.optSelected]}
+                    >
+                      <Text
+                        style={[
+                          styles.optText,
+                          active && { color: "#4F46E5", fontWeight: "800" },
+                        ]}
+                      >
+                        {lang.label} ({lang.nativeLabel})
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </ScrollView>
+            <TouchableOpacity
+              style={styles.ctrlBtn}
+              onPress={() => setLangModalOpen(false)}
+            >
+              <Text style={styles.ctrlText}>Close</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </Modal>

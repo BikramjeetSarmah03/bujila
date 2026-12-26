@@ -7,11 +7,13 @@ interface BujilaStoreState {
   speechEnabled: boolean;
   speed: PlaybackSpeed;
   simplerMode: boolean;
+  preferredLanguage: string;
   floatingXp: string | null;
   toggleMuted: () => void;
   toggleSpeechEnabled: () => void;
   cycleSpeed: () => void;
   toggleSimplerMode: () => void;
+  setPreferredLanguage: (lang: string) => void;
   triggerFloatingXp: (label: string) => void;
 }
 
@@ -22,6 +24,7 @@ export const useBujilaStore = create<BujilaStoreState>((set) => ({
   speechEnabled: true,
   speed: 1,
   simplerMode: false,
+  preferredLanguage: "en-IN",
   floatingXp: null,
   toggleMuted: () => set((s) => ({ muted: !s.muted })),
   toggleSpeechEnabled: () => set((s) => ({ speechEnabled: !s.speechEnabled })),
@@ -31,6 +34,7 @@ export const useBujilaStore = create<BujilaStoreState>((set) => ({
       return { speed: next };
     }),
   toggleSimplerMode: () => set((s) => ({ simplerMode: !s.simplerMode })),
+  setPreferredLanguage: (lang) => set({ preferredLanguage: lang }),
   triggerFloatingXp: (label) => {
     set({ floatingXp: label });
     setTimeout(() => set({ floatingXp: null }), 1000);
