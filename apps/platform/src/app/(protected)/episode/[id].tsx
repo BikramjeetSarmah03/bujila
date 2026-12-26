@@ -136,6 +136,7 @@ export default function EpisodePlayerScreen() {
   const soundRef = useRef<Audio.Sound | null>(null);
   const replySoundRef = useRef<Audio.Sound | null>(null);
   const recordingRef = useRef<Audio.Recording | null>(null);
+  const [audioStatus, setAudioStatus] = useState<string>("");
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
   const speedRef = useRef(speed);
@@ -262,8 +263,12 @@ export default function EpisodePlayerScreen() {
         soundRef.current = null;
       }
       const playableUrl = resolvePlayableUrl(stepAudioUrl);
-      if (!playableUrl || stageMode !== "lesson") return;
+      if (!playableUrl || stageMode !== "lesson") {
+        setAudioStatus("");
+        return;
+      }
       try {
+        setAudioStatus("Loading voice...");
         await Audio.setAudioModeAsync({
           allowsRecordingIOS: false,
           playsInSilentModeIOS: true,
@@ -271,23 +276,27 @@ export default function EpisodePlayerScreen() {
           shouldDuckAndroid: true,
           playThroughEarpieceAndroid: false,
         });
-        const { sound } = await Audio.Sound.createAsync(
-          { uri: playableUrl },
-          {
-            shouldPlay: isPlayingRef.current,
-            rate: speedRef.current,
-            shouldCorrectPitch: true,
-            volume: 1.0,
-            isMuted: false,
-          },
-        );
-        if (mounted) {
-          soundRef.current = sound;
-        } else {
+        const { sound } = await Audio.Sound.createAsync({ uri: playableUrl });
+        if (!mounted) {
           await sound.unloadAsync().catch(() => {});
+          return;
+        }
+        soundRef.current = sound;
+        await sound.setVolumeAsync(1.0);
+        if (speedRef.current !== 1) {
+          await sound.setRateAsync(speedRef.current, true).catch(() => {});
+        }
+        if (isPlayingRef.current) {
+          await sound.playAsync();
+          setAudioStatus("Speaking");
+        } else {
+          setAudioStatus("Paused");
         }
       } catch (err) {
         console.warn("[Audio] Playback error for", playableUrl, err);
+        setAudioStatus(
+          `Audio err: ${err instanceof Error ? err.message : "failed"}`,
+        );
       }
     }
     loadAudio();
@@ -544,6 +553,15 @@ export default function EpisodePlayerScreen() {
             >
               <RotateCcw size={16} color={THEME.text} />
             </TouchableOpacity>
+
+            {audioStatus ? (
+              <View style={styles.audioBadge}>
+                <Volume2 size={14} color={THEME.primary} />
+                <Text style={styles.audioBadgeText} numberOfLines={1}>
+                  {audioStatus}
+                </Text>
+              </View>
+            ) : null}
           </View>
 
           <View style={styles.actionRow}>
@@ -1068,6 +1086,22 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     lineHeight: 20,
     textAlign: "center",
+  },
+  audioBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: THEME.track,
+    backgroundColor: THEME.card,
+  },
+  audioBadgeText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: THEME.primary,
+    maxWidth: 150,
   },
   controlsRow: { flexDirection: "row", gap: 8 },
   ctrlBtn: {
