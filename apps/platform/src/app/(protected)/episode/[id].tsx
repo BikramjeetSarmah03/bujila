@@ -25,7 +25,7 @@ import {
   RotateCcw,
   Square,
   Volume2,
-} from "lucide-react";
+} from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,

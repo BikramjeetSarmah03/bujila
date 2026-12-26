@@ -30,7 +30,7 @@ export function setSessionCookie(cookie: string | null) {
 export const apiClient = axios.create({
   baseURL: API_BASE,
   withCredentials: true,
-  timeout: 15000,
+  timeout: 45000,
   headers: {
     "Content-Type": "application/json",
   },
