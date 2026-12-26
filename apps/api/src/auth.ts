@@ -43,6 +43,10 @@ export const auth = betterAuth({
     }
     return origins;
   },
+  advanced: {
+    disableOriginCheck: true,
+    disableCSRFCheck: true,
+  },
   emailAndPassword: {
     enabled: true,
     requireEmailVerification: false,
