@@ -15,7 +15,7 @@ const EnvSchema = z.object({
   CORS_ORIGINS: z
     .string()
     .default(
-      "http://localhost:5173,http://localhost:8081,exp://localhost:8081",
+      "http://localhost:3001,http://localhost:5173,http://localhost:8081,exp://localhost:8081",
     ),
   R2_ACCOUNT_ID: z.string().optional().default(""),
   R2_ACCESS_KEY_ID: z.string().optional().default(""),
