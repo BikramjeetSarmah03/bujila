@@ -35,7 +35,7 @@ export function AdminLoginCard() {
       <Card className="w-full max-w-md shadow-lg">
         <CardHeader>
           <img
-            src="/bujilo-wordmark.png"
+            src="/bujila-wordmark.png"
             alt="Bujila wordmark"
             className="h-14 w-auto object-contain self-start rounded-lg"
           />

@@ -61,6 +61,10 @@ export async function answerRaiseHandDoubt(params: {
     userPrompt,
     temperature: 0.25,
     maxTokens: 220,
+    usageContext: {
+      feature: "playback.raise_hand",
+      details: `${params.episodeTitle}: ${params.questionText.slice(0, 80)}`,
+    },
   });
 
   const answerText =
@@ -80,6 +84,10 @@ export async function answerRaiseHandDoubt(params: {
     text: answerText,
     language: params.language,
     speaker: "guru",
+    usageContext: {
+      feature: "playback.raise_hand_tts",
+      details: params.episodeTitle,
+    },
   });
 
   const key = `doubts/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${tts.extension}`;
@@ -145,6 +153,10 @@ export async function evaluateTeachPip(params: {
     topic: params.episodeTitle,
     rubricKeywords: params.rubricKeywords,
     explanationText: params.explanationText,
+    usageContext: {
+      feature: "playback.teach_pip_prism",
+      details: params.episodeTitle,
+    },
   });
   const rawScore = Math.min(
     100,
@@ -158,6 +170,10 @@ export async function evaluateTeachPip(params: {
     userPrompt: `Topic: ${params.episodeTitle}\nPip asked: ${params.pipPrompt}\nStudent explained: ${params.explanationText}\nCovered ideas: ${coveredConcepts.join(", ") || "general idea"}\nMissing ideas: ${missingConcepts.join(", ") || "none"}`,
     temperature: 0.4,
     maxTokens: 160,
+    usageContext: {
+      feature: "playback.teach_pip",
+      details: params.episodeTitle,
+    },
   });
 
   const pipReply =
@@ -170,6 +186,10 @@ export async function evaluateTeachPip(params: {
     text: pipReply,
     language: params.language,
     speaker: "pip",
+    usageContext: {
+      feature: "playback.teach_pip_tts",
+      details: params.episodeTitle,
+    },
   });
   const stored = await putMediaObject(
     `pip/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${tts.extension}`,
@@ -229,9 +249,89 @@ export async function generateEpisodePipeline(params: {
   classGrade: number;
   language: string;
   sourceRef: string;
+  userId?: string;
 }) {
+  let aiPlan: {
+    summary?: string;
+    storyHook?: string;
+    pipPrompt?: string;
+    pipRubricKeywords?: string[];
+    drawPrompt?: string;
+    drawExpectedLabels?: string[];
+    recapBullets?: string[];
+    steps?: Array<{
+      stage: "hook" | "teach" | "summary";
+      title: string;
+      narrationText: string;
+      simplerText: string;
+      formula?: string;
+      callout?: string;
+    }>;
+    quizQuestions?: Array<{
+      prompt: string;
+      options: string[];
+      correctIndex: number;
+      hint: string;
+      explanation: string;
+    }>;
+  } | null = null;
+
+  const rawJson = await generateChatCompletion({
+    systemPrompt:
+      "You are Bujila's curriculum planner. Output ONLY valid JSON (no markdown fences) with keys: summary, storyHook, pipPrompt, pipRubricKeywords (array of 3-5 lowercase keywords), drawPrompt, drawExpectedLabels (array of 2-3 labels), recapBullets (array of 2-3 bullets), steps (array of 3 objects with stage 'hook'|'teach'|'summary', title, narrationText, simplerText, formula, callout), and quizQuestions (array of 2 objects with prompt, options (4 strings), correctIndex (0-3), hint, explanation).",
+    userPrompt: `Create an interactive Class ${params.classGrade} lesson titled "${params.title}" on topic "${params.topic}" aligned to "${params.sourceRef}" in language "${params.language}". Keep each step narrationText concise (2-3 sentences).`,
+    temperature: 0.35,
+    maxTokens: 1200,
+    usageContext: {
+      feature: "admin.generate_episode",
+      userId: params.userId,
+      details: `${params.title} (${params.language})`,
+    },
+  });
+
+  if (rawJson) {
+    try {
+      const cleaned = rawJson
+        .replace(/^```json\s*/i, "")
+        .replace(/^```\s*/i, "")
+        .replace(/```$/i, "")
+        .trim();
+      aiPlan = JSON.parse(cleaned);
+    } catch {
+      aiPlan = null;
+    }
+  }
+
   const storyHook =
-    "Imagine a hot summer afternoon—you drop an ice cube into a glass of water, and instead of sinking like a stone, it bobs right at the top. Why?";
+    aiPlan?.storyHook ??
+    `Let's explore "${params.title}"! Have you ever wondered how ${params.topic} works in everyday life?`;
+
+  const rawSteps =
+    aiPlan?.steps && aiPlan.steps.length > 0
+      ? aiPlan.steps
+      : [
+          {
+            stage: "hook" as const,
+            title: `Hook: ${params.title}`,
+            narrationText: `${storyHook} Today we'll uncover ${params.topic} step by step.`,
+            simplerText: `Let's start with a fun puzzle about ${params.topic}!`,
+            callout: `Class ${params.classGrade} • ${params.sourceRef}`,
+          },
+          {
+            stage: "teach" as const,
+            title: `Core Idea: ${params.topic}`,
+            narrationText: `In ${params.topic}, understanding the relationship between the parts helps us predict what happens next.`,
+            simplerText: `Think of ${params.topic} as simple building blocks working together.`,
+            formula: `Key Idea: ${params.topic}`,
+          },
+          {
+            stage: "summary" as const,
+            title: `Recap: ${params.title}`,
+            narrationText: `Great job! Remember the core rule of ${params.topic} and try explaining it to Pip.`,
+            simplerText: `You learned ${params.topic}!`,
+            callout: "Ready to teach Pip!",
+          },
+        ];
 
   const steps: Array<{
     stepOrder: number;
@@ -242,90 +342,58 @@ export async function generateEpisodePipeline(params: {
     captions: CaptionCue[];
     whiteboardBlocks: WhiteboardBlock[];
     durationMs: number;
-  }> = [
-    {
-      stepOrder: 1,
-      stage: "hook",
-      title: `Hook: ${params.title}`,
-      narrationText: `${storyHook} Today we'll uncover ${params.topic} step by step.`,
-      simplerText: `Let's start with a fun puzzle about ${params.topic}!`,
-      captions: [
-        { startMs: 0, endMs: 4500, text: storyHook },
-        {
-          startMs: 4500,
-          endMs: 9000,
-          text: `Today we'll uncover ${params.topic} step by step.`,
-        },
-      ],
-      whiteboardBlocks: [
-        {
-          id: "hook-title",
-          type: "title",
-          x: 80,
-          y: 80,
-          text: params.title,
-          fontSize: 34,
-          appearAtMs: 200,
-          durationMs: 900,
-          color: "#1E293B",
-        },
-        {
-          id: "hook-callout",
-          type: "callout",
-          x: 80,
-          y: 160,
-          text: `Class ${params.classGrade} • ${params.sourceRef}`,
-          tone: "info",
-          appearAtMs: 1200,
-          durationMs: 800,
-          color: "#4338CA",
-        },
-      ],
-      durationMs: 9000,
-    },
-    {
-      stepOrder: 2,
-      stage: "teach",
-      title: `Core Idea: ${params.topic}`,
-      narrationText: `In ${params.topic}, how tightly particles are packed together determines how heavy something is for its size.`,
-      simplerText:
-        "When tiny particles are packed closely, an object feels heavier for its size.",
-      captions: [
-        {
-          startMs: 0,
-          endMs: 9500,
-          text: "How tightly particles are packed determines how heavy something is for its size.",
-        },
-      ],
-      whiteboardBlocks: [
-        {
-          id: "teach-formula",
-          type: "formula",
-          x: 80,
-          y: 100,
-          text: `Key Idea: ${params.topic}`,
-          boxColor: "#FEF3C7",
-          appearAtMs: 400,
-          durationMs: 900,
-          color: "#92400E",
-        },
-        {
-          id: "teach-grid",
-          type: "diagram",
-          shape: "molecule_grid",
-          x: 160,
-          y: 230,
-          width: 180,
-          height: 180,
-          label: "Particle Spacing",
-          appearAtMs: 1500,
-          durationMs: 1200,
-          color: "#2563EB",
-        },
-      ],
-      durationMs: 9500,
-    },
-  ];
+  }> = rawSteps.map((s, idx) => {
+    const durationMs = Math.max(5500, s.narrationText.length * 65);
+    const blocks: WhiteboardBlock[] = [
+      {
+        id: `gen-s${idx + 1}-title`,
+        type: "title",
+        x: 80,
+        y: 80,
+        text: s.title,
+        fontSize: 32,
+        appearAtMs: 200,
+        durationMs: 800,
+        color: "#1E293B",
+      },
+    ];
+    if (s.formula) {
+      blocks.push({
+        id: `gen-s${idx + 1}-formula`,
+        type: "formula",
+        x: 80,
+        y: 170,
+        text: s.formula,
+        boxColor: "#FEF3C7",
+        appearAtMs: 600,
+        durationMs: 900,
+        color: "#92400E",
+      });
+    }
+    if (s.callout) {
+      blocks.push({
+        id: `gen-s${idx + 1}-callout`,
+        type: "callout",
+        x: 80,
+        y: s.formula ? 290 : 180,
+        text: s.callout,
+        tone: "info",
+        appearAtMs: 900,
+        durationMs: 900,
+        color: "#4338CA",
+      });
+    }
+    return {
+      stepOrder: idx + 1,
+      stage: s.stage,
+      title: s.title,
+      narrationText: s.narrationText,
+      simplerText: s.simplerText,
+      captions: [{ startMs: 0, endMs: durationMs, text: s.narrationText }],
+      whiteboardBlocks: blocks,
+      durationMs,
+    };
+  });
 
   // Pre-generate TTS audio for each step & upload to R2
   const stepsWithAudio = await Promise.all(
@@ -334,6 +402,11 @@ export async function generateEpisodePipeline(params: {
         text: step.narrationText,
         language: params.language,
         speaker: "guru",
+        usageContext: {
+          feature: "admin.generate_episode_tts",
+          userId: params.userId,
+          details: step.title,
+        },
       });
       const stored = await putMediaObject(
         `episodes/generated-${Date.now()}-step-${step.stepOrder}.${tts.extension}`,
@@ -349,19 +422,35 @@ export async function generateEpisodePipeline(params: {
 
   return {
     storyHook,
-    summary: `Draft episode for ${params.topic} (${params.sourceRef})`,
-    pipPrompt: `Wait, I missed that! Can you explain ${params.topic} to me in your own words?`,
-    pipRubricKeywords: params.topic
-      .toLowerCase()
-      .split(/\s+/)
-      .filter((w) => w.length > 3)
-      .slice(0, 4),
-    drawPrompt: `Draw a quick sketch showing ${params.topic} and label the main parts.`,
-    drawExpectedLabels: ["particles", "label"],
-    recapBullets: [
-      `${params.topic} depends on how particles are arranged.`,
-      `Verified against ${params.sourceRef}.`,
-    ],
+    summary:
+      aiPlan?.summary ??
+      `Interactive lesson on ${params.topic} (${params.sourceRef})`,
+    pipPrompt:
+      aiPlan?.pipPrompt ??
+      `Wait, I missed that! Can you explain ${params.topic} to me in your own words?`,
+    pipRubricKeywords:
+      aiPlan?.pipRubricKeywords && aiPlan.pipRubricKeywords.length > 0
+        ? aiPlan.pipRubricKeywords
+        : params.topic
+            .toLowerCase()
+            .split(/\s+/)
+            .filter((w) => w.length > 3)
+            .slice(0, 4),
+    drawPrompt:
+      aiPlan?.drawPrompt ??
+      `Draw a quick sketch showing ${params.topic} and label the main parts.`,
+    drawExpectedLabels:
+      aiPlan?.drawExpectedLabels && aiPlan.drawExpectedLabels.length > 0
+        ? aiPlan.drawExpectedLabels
+        : ["concept", "label"],
+    recapBullets:
+      aiPlan?.recapBullets && aiPlan.recapBullets.length > 0
+        ? aiPlan.recapBullets
+        : [
+            `Core concept of ${params.topic}`,
+            `Aligned with ${params.sourceRef}`,
+          ],
     steps: stepsWithAudio,
+    quizQuestions: aiPlan?.quizQuestions ?? [],
   };
 }

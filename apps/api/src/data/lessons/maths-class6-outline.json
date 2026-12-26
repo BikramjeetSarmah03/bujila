@@ -1,0 +1,64 @@
+{
+  "subject": {
+    "id": "maths",
+    "title": "Maths"
+  },
+  "class": 6,
+  "board": "NCERT",
+  "textbook": "Ganita Prakash",
+  "chapters": [
+    { "order": 1, "title": "Patterns in Mathematics", "status": "coming-soon" },
+    { "order": 2, "title": "Lines and Angles", "status": "coming-soon" },
+    { "order": 3, "title": "Number Play", "status": "coming-soon" },
+    {
+      "order": 4,
+      "title": "Data Handling and Presentation",
+      "status": "coming-soon"
+    },
+    { "order": 5, "title": "Prime Time", "status": "coming-soon" },
+    { "order": 6, "title": "Perimeter and Area", "status": "coming-soon" },
+    {
+      "order": 7,
+      "title": "Fractions",
+      "status": "in-progress",
+      "lessons": [
+        {
+          "order": 1,
+          "title": "Fractional Units and Equal Shares",
+          "ref": "7.1"
+        },
+        {
+          "order": 2,
+          "title": "Fractional Units as Parts of a Whole",
+          "ref": "7.2"
+        },
+        {
+          "order": 3,
+          "title": "Measuring Using Fractional Units",
+          "ref": "7.3"
+        },
+        {
+          "order": 4,
+          "title": "Marking Fraction Lengths on the Number Line",
+          "ref": "7.4"
+        },
+        { "order": 5, "title": "Mixed Fractions", "ref": "7.5" },
+        { "order": 6, "title": "Equivalent Fractions", "ref": "7.6" },
+        { "order": 7, "title": "Comparing Fractions", "ref": "7.7" },
+        {
+          "order": 8,
+          "title": "Addition and Subtraction of Fractions",
+          "ref": "7.8"
+        },
+        { "order": 9, "title": "A Pinch of History", "ref": "7.9" }
+      ]
+    },
+    {
+      "order": 8,
+      "title": "Playing with Constructions",
+      "status": "coming-soon"
+    },
+    { "order": 9, "title": "Symmetry", "status": "coming-soon" },
+    { "order": 10, "title": "The Other Side of Zero", "status": "coming-soon" }
+  ]
+}

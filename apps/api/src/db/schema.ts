@@ -1,6 +1,7 @@
 import type { CaptionCue, WhiteboardBlock } from "@bujila/shared";
 import {
   boolean,
+  doublePrecision,
   integer,
   jsonb,
   pgTable,
@@ -319,4 +320,23 @@ export const mistakeReports = pgTable("mistake_reports", {
   reviewedBy: text("reviewed_by"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   resolvedAt: timestamp("resolved_at"),
+});
+
+export const aiUsageLogs = pgTable("ai_usage_logs", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  provider: text("provider").notNull().default("sarvam"), // sarvam | openai | fallback
+  product: text("product").notNull(), // sarvam-105b | bulbul:v2 | saaras:v2 | mayura:v1 | sarvam-prism | document-ai | dictate
+  feature: text("feature").notNull().default("general"), // admin.generate_episode | playback.raise_hand | playback.teach_pip | etc.
+  model: text("model").notNull(),
+  inputTokens: integer("input_tokens").notNull().default(0),
+  outputTokens: integer("output_tokens").notNull().default(0),
+  totalTokens: integer("total_tokens").notNull().default(0),
+  charactersUsed: integer("characters_used").notNull().default(0),
+  creditsUsed: doublePrecision("credits_used").notNull().default(0),
+  latencyMs: integer("latency_ms").notNull().default(0),
+  status: text("status").notNull().default("success"), // success | fallback | error
+  userId: text("user_id"),
+  episodeId: uuid("episode_id"),
+  details: text("details"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
 });

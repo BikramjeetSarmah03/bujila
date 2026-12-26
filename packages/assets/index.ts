@@ -1,7 +1,7 @@
 export const BUJILA_ASSET_PATHS = {
   brand: {
     logo: "./brand/bujila-logo.jpg",
-    wordmark: "./brand/bujilo-wordmark.png",
+    wordmark: "./brand/bujila-wordmark.png",
     wordmarkRaw: "./brand/bujilo-wordmark.jpg",
     icon1024: "./brand/icon-1024.png",
     splashIcon: "./brand/splash-icon.png",

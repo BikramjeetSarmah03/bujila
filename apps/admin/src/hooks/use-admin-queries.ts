@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
+  AdminUsageResponse,
   ChapterOption,
+  CourseOption,
   EpisodeDetail,
   EpisodeSummary,
   MistakeReport,
@@ -54,9 +56,58 @@ export function useAdminEpisodes() {
   return useQuery({
     queryKey: ["admin-episodes"],
     queryFn: () =>
-      apiFetch<{ episodes: EpisodeSummary[]; chapters: ChapterOption[] }>(
-        "/api/admin/episodes",
-      ),
+      apiFetch<{
+        courses: CourseOption[];
+        episodes: EpisodeSummary[];
+        chapters: ChapterOption[];
+      }>("/api/admin/episodes"),
+  });
+}
+
+export function useCreateCourse() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      title: string;
+      subject: string;
+      classGrade: number;
+      board: string;
+      description: string;
+      accentColor: string;
+    }) =>
+      apiFetch("/api/admin/courses", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-episodes"] });
+    },
+  });
+}
+
+export function useCreateChapter() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      courseId: string;
+      title: string;
+      description: string;
+    }) =>
+      apiFetch("/api/admin/chapters", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-episodes"] });
+    },
+  });
+}
+
+export function useAdminUsage() {
+  return useQuery({
+    queryKey: ["admin-usage"],
+    queryFn: () => apiFetch<AdminUsageResponse>("/api/admin/usage"),
+    refetchInterval: 10_000,
   });
 }
 

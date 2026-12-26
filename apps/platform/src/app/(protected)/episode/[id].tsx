@@ -2,7 +2,7 @@ import { DrawingPad } from "@/components/drawing-pad";
 import { MascotAvatar } from "@/components/mascot-avatar";
 import { WhiteboardCanvas } from "@/components/whiteboard-canvas";
 import { useBujilaStore } from "@/stores/use-bujila-store";
-import { mobileFetch } from "@/utils/api-client";
+import { apiClient, mobileFetch } from "@/utils/api-client";
 import {
   type EpisodeStepDto,
   type RaiseHandResponse,
@@ -16,9 +16,12 @@ import {
   ChevronRight,
   Flag,
   Hand,
+  Mic,
   Pause,
   Play,
   RotateCcw,
+  Square,
+  Volume2,
 } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -114,6 +117,96 @@ export default function EpisodePlayerScreen() {
   } | null>(null);
 
   const soundRef = useRef<Audio.Sound | null>(null);
+  const replySoundRef = useRef<Audio.Sound | null>(null);
+  const recordingRef = useRef<Audio.Recording | null>(null);
+  const [recordingFor, setRecordingFor] = useState<"doubt" | "pip" | null>(
+    null,
+  );
+  const [transcribing, setTranscribing] = useState(false);
+
+  async function playRemoteVoice(audioUrl: string | null | undefined) {
+    if (!audioUrl) return;
+    try {
+      if (replySoundRef.current) {
+        await replySoundRef.current.unloadAsync();
+        replySoundRef.current = null;
+      }
+      const { sound } = await Audio.Sound.createAsync(
+        { uri: audioUrl },
+        { shouldPlay: true },
+      );
+      replySoundRef.current = sound;
+    } catch {
+      // Non-blocking fallback if audio playback fails
+    }
+  }
+
+  async function toggleMicRecording(target: "doubt" | "pip") {
+    if (recordingFor === target && recordingRef.current) {
+      setRecordingFor(null);
+      setTranscribing(true);
+      try {
+        await recordingRef.current.stopAndUnloadAsync();
+        const uri = recordingRef.current.getURI();
+        recordingRef.current = null;
+        if (uri && ep) {
+          const form = new FormData();
+          form.append("audio", {
+            uri,
+            name: "voice.m4a",
+            type: "audio/m4a",
+          } as unknown as Blob);
+          form.append("language", ep.language);
+          if (target === "doubt") {
+            const { data: res } = await apiClient.post<{
+              transcript: string;
+            }>("/api/playback/transcribe", form, {
+              headers: { "Content-Type": "multipart/form-data" },
+            });
+            if (res.transcript) {
+              setDoubtText((prev) =>
+                prev ? `${prev} ${res.transcript}` : res.transcript,
+              );
+            }
+          } else {
+            const { data: res } = await apiClient.post<{
+              cleanText: string;
+            }>("/api/playback/dictate", form, {
+              headers: { "Content-Type": "multipart/form-data" },
+            });
+            if (res.cleanText) {
+              setPipInput((prev) =>
+                prev ? `${prev} ${res.cleanText}` : res.cleanText,
+              );
+            }
+          }
+        }
+      } catch {
+        // Ignore mic upload error cleanly
+      } finally {
+        setTranscribing(false);
+      }
+      return;
+    }
+
+    try {
+      const perm = await Audio.requestPermissionsAsync();
+      if (!perm.granted) return;
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: true,
+        playsInSilentModeIOS: true,
+      });
+      const { recording } = await Audio.Recording.createAsync(
+        Audio.RecordingOptionsPresets.HIGH_QUALITY,
+      );
+      recordingRef.current = recording;
+      setRecordingFor(target);
+      if (target === "doubt") setIsPlaying(false);
+    } catch {
+      setRecordingFor(null);
+    }
+  }
+
   const step = ep?.steps[stepIdx];
 
   // Sync timer for whiteboard & captions
@@ -193,6 +286,7 @@ export default function EpisodePlayerScreen() {
     },
     onSuccess: (res) => {
       setDoubtReply(res);
+      void playRemoteVoice(res.audioUrl);
       queryClient.invalidateQueries({ queryKey: ["learner-me"] });
     },
   });
@@ -211,6 +305,7 @@ export default function EpisodePlayerScreen() {
     },
     onSuccess: (res) => {
       setPipResult(res);
+      void playRemoteVoice(res.audioUrl);
       queryClient.invalidateQueries({ queryKey: ["learner-me"] });
     },
   });
@@ -428,28 +523,79 @@ export default function EpisodePlayerScreen() {
               numberOfLines={4}
               value={pipInput}
               onChangeText={setPipInput}
-              placeholder="Example: When water freezes, molecules form an open lattice with space..."
+              placeholder="Tap the mic to speak, or type your explanation..."
             />
-            <TouchableOpacity
-              style={styles.nextBtn}
-              onPress={() => teachPipMutation.mutate()}
-              disabled={
-                teachPipMutation.isPending || pipInput.trim().length < 5
-              }
-            >
-              <Text style={styles.nextText}>
-                {teachPipMutation.isPending
-                  ? "Pip is listening..."
-                  : "Send Explanation to Pip"}
-              </Text>
-            </TouchableOpacity>
+            <View style={styles.actionRow}>
+              <TouchableOpacity
+                style={[
+                  styles.ctrlBtn,
+                  recordingFor === "pip" && {
+                    borderColor: "#E11D48",
+                    backgroundColor: "#FFF1F2",
+                  },
+                ]}
+                onPress={() => void toggleMicRecording("pip")}
+                disabled={transcribing}
+              >
+                <View
+                  style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+                >
+                  {recordingFor === "pip" ? (
+                    <Square size={15} color="#E11D48" />
+                  ) : (
+                    <Mic size={15} color="#4F46E5" />
+                  )}
+                  <Text style={styles.ctrlText}>
+                    {recordingFor === "pip"
+                      ? "Stop & Transcribe"
+                      : transcribing
+                        ? "Transcribing..."
+                        : "Speak to Pip"}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.nextBtn}
+                onPress={() => teachPipMutation.mutate()}
+                disabled={
+                  teachPipMutation.isPending || pipInput.trim().length < 5
+                }
+              >
+                <Text style={styles.nextText}>
+                  {teachPipMutation.isPending
+                    ? "Pip is listening..."
+                    : "Send to Pip"}
+                </Text>
+              </TouchableOpacity>
+            </View>
 
             {pipResult && (
               <View style={styles.feedbackBox}>
-                <Text style={styles.feedbackScore}>
-                  Pip's Score: {pipResult.score}/100{" "}
-                  {pipResult.passed ? "🎉" : "💡"}
-                </Text>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                  }}
+                >
+                  <Text style={styles.feedbackScore}>
+                    Pip's Score: {pipResult.score}/100{" "}
+                    {pipResult.passed ? "🎉" : "💡"}
+                  </Text>
+                  {pipResult.audioUrl && (
+                    <TouchableOpacity
+                      onPress={() => void playRemoteVoice(pipResult.audioUrl)}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 4,
+                      }}
+                    >
+                      <Volume2 size={15} color="#4F46E5" />
+                      <Text style={styles.hintLink}>Replay</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
                 <Text style={styles.feedbackText}>{pipResult.pipReply}</Text>
                 <TouchableOpacity
                   style={[styles.nextBtn, { marginTop: 10 }]}
@@ -576,16 +722,67 @@ export default function EpisodePlayerScreen() {
               multiline
               value={doubtText}
               onChangeText={setDoubtText}
-              placeholder="Type your question in English or Hinglish..."
+              placeholder="Speak with mic or type your question in English/Hindi..."
             />
+            <TouchableOpacity
+              style={[
+                styles.ctrlBtn,
+                { alignSelf: "flex-start" },
+                recordingFor === "doubt" && {
+                  borderColor: "#E11D48",
+                  backgroundColor: "#FFF1F2",
+                },
+              ]}
+              onPress={() => void toggleMicRecording("doubt")}
+              disabled={transcribing}
+            >
+              <View
+                style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+              >
+                {recordingFor === "doubt" ? (
+                  <Square size={15} color="#E11D48" />
+                ) : (
+                  <Mic size={15} color="#4F46E5" />
+                )}
+                <Text style={styles.ctrlText}>
+                  {recordingFor === "doubt"
+                    ? "Stop & Transcribe"
+                    : transcribing
+                      ? "Transcribing..."
+                      : "Speak Doubt (Saaras)"}
+                </Text>
+              </View>
+            </TouchableOpacity>
             {doubtReply && (
               <View style={styles.feedbackBox}>
                 <Text style={styles.feedbackText}>{doubtReply.answerText}</Text>
-                {doubtReply.sourceNote && (
-                  <Text style={styles.sourceText}>
-                    Source: {doubtReply.sourceNote}
-                  </Text>
-                )}
+                <View
+                  style={{
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    marginTop: 4,
+                  }}
+                >
+                  {doubtReply.sourceNote && (
+                    <Text style={styles.sourceText}>
+                      Source: {doubtReply.sourceNote}
+                    </Text>
+                  )}
+                  {doubtReply.audioUrl && (
+                    <TouchableOpacity
+                      onPress={() => void playRemoteVoice(doubtReply.audioUrl)}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 4,
+                      }}
+                    >
+                      <Volume2 size={15} color="#4F46E5" />
+                      <Text style={styles.hintLink}>Replay Voice</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
               </View>
             )}
             <View style={styles.actionRow}>

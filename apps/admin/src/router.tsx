@@ -4,6 +4,7 @@ import { AdminLoginCard } from "@/features/auth/admin-login-card";
 import { PipelinePage } from "@/features/pipeline/pipeline-page";
 import { ReportsPage } from "@/features/reports/reports-page";
 import { ReviewQueuePage } from "@/features/review/review-queue-page";
+import { UsagePage } from "@/features/usage/usage-page";
 import {
   useAdminOverview,
   useAdminSession,
@@ -165,6 +166,20 @@ function RootLayout() {
           >
             Mistake Reports ({stats?.openReports ?? 0})
           </Link>
+          <Link
+            to="/usage"
+            activeProps={{
+              className:
+                "border-[var(--bujila-primary)] text-[var(--bujila-primary)]",
+            }}
+            inactiveProps={{
+              className:
+                "border-transparent text-[var(--bujila-muted)] hover:text-[var(--bujila-text)]",
+            }}
+            className="px-4 py-2.5 text-sm font-extrabold border-b-4 transition"
+          >
+            Tokens & Usage
+          </Link>
         </nav>
 
         <Outlet />
@@ -189,11 +204,17 @@ const reportsRoute = createRoute({
   path: "/reports",
   component: ReportsPage,
 });
+const usageRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/usage",
+  component: UsagePage,
+});
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
   pipelineRoute,
   reportsRoute,
+  usageRoute,
 ]);
 
 export const router = createRouter({ routeTree });

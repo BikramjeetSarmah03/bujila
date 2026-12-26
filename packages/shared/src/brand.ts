@@ -22,7 +22,12 @@ export const SUPPORTED_LANGUAGES = [
 
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number]["code"];
 
-export const SUPPORTED_BOARDS = ["CBSE", "ICSE", "SEBA", "State Board"] as const;
+export const SUPPORTED_BOARDS = [
+  "CBSE",
+  "ICSE",
+  "SEBA",
+  "State Board",
+] as const;
 export type SupportedBoard = (typeof SUPPORTED_BOARDS)[number];
 
 export const SUPPORTED_CLASSES = [6, 7, 8] as const;

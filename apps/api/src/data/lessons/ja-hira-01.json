@@ -1,0 +1,242 @@
+{
+  "schemaVersion": 1,
+  "id": "ja-hira-01",
+  "subject": {
+    "id": "japanese",
+    "title": "Japanese"
+  },
+  "chapter": {
+    "id": "hiragana",
+    "title": "Hiragana",
+    "order": 1
+  },
+  "order": 1,
+  "title": "The five vowels",
+  "goal": "Read, hear and write あ い う え お",
+  "minutes": 6,
+  "level": "beginner",
+  "explainLanguage": "en",
+  "voiceLanguage": "ja-JP",
+  "strokeSource": {
+    "name": "KanjiVG",
+    "url": "https://kanjivg.tagaini.net/",
+    "licence": "CC BY-SA 3.0"
+  },
+  "steps": [
+    {
+      "id": "intro",
+      "type": "teach",
+      "mascot": "waving",
+      "say": "Konnichiwa! Today you will learn the five Japanese vowels. Almost every Japanese sound uses one of them.",
+      "caption": "Five vowels: a, i, u, e, o",
+      "board": {
+        "kind": "kanaRow",
+        "items": ["あ", "い", "う", "え", "お"]
+      }
+    },
+    {
+      "id": "teach-a",
+      "type": "teach",
+      "mascot": "pointing",
+      "say": "This is a. It sounds like a, as in 'father'.",
+      "speakJa": "あ",
+      "caption": "あ = a",
+      "board": {
+        "kind": "strokeOrder",
+        "kana": "あ",
+        "strokeCount": 3,
+        "strokeFile": "03042.svg"
+      },
+      "example": {
+        "ja": "あさ",
+        "romaji": "asa",
+        "meaning": "morning"
+      }
+    },
+    {
+      "id": "trace-a",
+      "type": "trace",
+      "mascot": "encouraging",
+      "say": "Now you try. Trace a.",
+      "kana": "あ",
+      "romaji": "a",
+      "strokeFile": "03042.svg",
+      "attemptsBeforeHelp": 2
+    },
+    {
+      "id": "teach-i",
+      "type": "teach",
+      "mascot": "pointing",
+      "say": "This is i. It sounds like ee, as in 'see'.",
+      "speakJa": "い",
+      "caption": "い = i",
+      "board": {
+        "kind": "strokeOrder",
+        "kana": "い",
+        "strokeCount": 2,
+        "strokeFile": "03044.svg"
+      },
+      "example": {
+        "ja": "いぬ",
+        "romaji": "inu",
+        "meaning": "dog"
+      }
+    },
+    {
+      "id": "trace-i",
+      "type": "trace",
+      "mascot": "encouraging",
+      "say": "Now you try. Trace i.",
+      "kana": "い",
+      "romaji": "i",
+      "strokeFile": "03044.svg",
+      "attemptsBeforeHelp": 2
+    },
+    {
+      "id": "teach-u",
+      "type": "teach",
+      "mascot": "pointing",
+      "say": "This is u. It sounds like oo, as in 'food', with relaxed lips.",
+      "speakJa": "う",
+      "caption": "う = u",
+      "board": {
+        "kind": "strokeOrder",
+        "kana": "う",
+        "strokeCount": 2,
+        "strokeFile": "03046.svg"
+      },
+      "example": {
+        "ja": "うみ",
+        "romaji": "umi",
+        "meaning": "sea"
+      }
+    },
+    {
+      "id": "trace-u",
+      "type": "trace",
+      "mascot": "encouraging",
+      "say": "Now you try. Trace u.",
+      "kana": "う",
+      "romaji": "u",
+      "strokeFile": "03046.svg",
+      "attemptsBeforeHelp": 2
+    },
+    {
+      "id": "teach-e",
+      "type": "teach",
+      "mascot": "pointing",
+      "say": "This is e. It sounds like e, as in 'met'.",
+      "speakJa": "え",
+      "caption": "え = e",
+      "board": {
+        "kind": "strokeOrder",
+        "kana": "え",
+        "strokeCount": 2,
+        "strokeFile": "03048.svg"
+      },
+      "example": {
+        "ja": "えき",
+        "romaji": "eki",
+        "meaning": "station"
+      }
+    },
+    {
+      "id": "trace-e",
+      "type": "trace",
+      "mascot": "encouraging",
+      "say": "Now you try. Trace e.",
+      "kana": "え",
+      "romaji": "e",
+      "strokeFile": "03048.svg",
+      "attemptsBeforeHelp": 2
+    },
+    {
+      "id": "teach-o",
+      "type": "teach",
+      "mascot": "pointing",
+      "say": "This is o. It sounds like o, as in 'open', without the w sound.",
+      "speakJa": "お",
+      "caption": "お = o",
+      "board": {
+        "kind": "strokeOrder",
+        "kana": "お",
+        "strokeCount": 3,
+        "strokeFile": "0304a.svg"
+      },
+      "example": {
+        "ja": "おちゃ",
+        "romaji": "ocha",
+        "meaning": "tea"
+      }
+    },
+    {
+      "id": "trace-o",
+      "type": "trace",
+      "mascot": "encouraging",
+      "say": "Now you try. Trace o.",
+      "kana": "お",
+      "romaji": "o",
+      "strokeFile": "0304a.svg",
+      "attemptsBeforeHelp": 2
+    }
+  ],
+  "practice": [
+    {
+      "id": "q1",
+      "type": "listenChoose",
+      "prompt": "Which one do you hear?",
+      "options": ["あ", "お", "い"],
+      "answer": "あ",
+      "explanation": "あ is 'a'.",
+      "audioJa": "あ"
+    },
+    {
+      "id": "q2",
+      "type": "choose",
+      "prompt": "Which is 'i'?",
+      "options": ["う", "い", "え"],
+      "answer": "い",
+      "explanation": "い is two short strokes, side by side."
+    },
+    {
+      "id": "q3",
+      "type": "choose",
+      "prompt": "How do you read う?",
+      "options": ["o", "e", "u"],
+      "answer": "u",
+      "explanation": "う is 'u'."
+    },
+    {
+      "id": "q4",
+      "type": "matchPairs",
+      "prompt": "Match the sound",
+      "pairs": [["あ", "a"], ["え", "e"], ["お", "o"], ["い", "i"]],
+      "explanation": "Say each one aloud as you match."
+    },
+    {
+      "id": "q5",
+      "type": "listenChoose",
+      "prompt": "Which word means 'station'?",
+      "options": ["いぬ", "えき", "うみ"],
+      "answer": "えき",
+      "explanation": "えき (eki) means station.",
+      "audioJa": "えき"
+    }
+  ],
+  "recap": [
+    "Japanese has five vowels: a, i, u, e, o",
+    "They are written あ い う え お",
+    "Each vowel keeps the same short, clear sound"
+  ],
+  "feedback": {
+    "correct": ["Sugoi!", "Great ear!", "You got it!"],
+    "wrong": ["So close. Listen again.", "Not yet. Let's look together."]
+  },
+  "rewards": {
+    "xpPerCorrect": 10,
+    "xpComplete": 20,
+    "stars": { "3": 5, "2": 4, "1": 0 }
+  },
+  "reviewOnMiss": true,
+  "unlocks": "ja-hira-02"
+}

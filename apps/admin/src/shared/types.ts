@@ -38,10 +38,63 @@ export interface EpisodeDetail extends EpisodeSummary {
   }>;
 }
 
+export interface CourseOption {
+  id: string;
+  title: string;
+  subject: string;
+  classGrade: number;
+  board: string;
+}
+
 export interface ChapterOption {
   id: string;
   title: string;
   courseTitle: string;
+}
+
+export interface UsageSummary {
+  totalRequests: number;
+  sarvamRequests: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  totalTokens: number;
+  totalCharacters: number;
+  totalCreditsUsed: number;
+}
+
+export interface UsageBreakdownRow {
+  product?: string;
+  feature?: string;
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  charactersUsed: number;
+  creditsUsed: number;
+}
+
+export interface AiUsageLogRow {
+  id: string;
+  provider: string;
+  product: string;
+  feature: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  charactersUsed: number;
+  creditsUsed: number;
+  latencyMs: number;
+  status: string;
+  details: string | null;
+  createdAt: string;
+}
+
+export interface AdminUsageResponse {
+  summary: UsageSummary;
+  byProduct: UsageBreakdownRow[];
+  byFeature: UsageBreakdownRow[];
+  recentLogs: AiUsageLogRow[];
 }
 
 export interface MistakeReport {

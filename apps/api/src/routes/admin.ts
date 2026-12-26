@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { db } from "../db/index.js";
 import {
+  aiUsageLogs,
   chapters,
   courses,
   episodeProgress,
@@ -82,6 +83,13 @@ adminRoutes.get("/episodes", async (c) => {
   const chapterMap = new Map(allChapters.map((ch) => [ch.id, ch]));
 
   return c.json({
+    courses: allCourses.map((co) => ({
+      id: co.id,
+      title: co.title,
+      subject: co.subject,
+      classGrade: co.classGrade,
+      board: co.board,
+    })),
     chapters: allChapters.map((ch) => ({
       id: ch.id,
       title: ch.title,
@@ -186,6 +194,7 @@ adminRoutes.post(
   "/episodes/generate",
   zValidator("json", GenerateEpisodeInputSchema),
   async (c) => {
+    const authUser = c.get("user");
     const input = c.req.valid("json");
     const generated = await generateEpisodePipeline({
       title: input.title,
@@ -193,15 +202,13 @@ adminRoutes.post(
       classGrade: input.classGrade,
       language: input.language,
       sourceRef: input.sourceRef,
+      userId: authUser.id,
     });
 
-    const slug =
-      input.title
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/(^-|-$)/g, "") +
-      "-" +
-      Date.now().toString(36);
+    const slug = `${input.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)/g, "")}-${Date.now().toString(36)}`;
 
     const [created] = await db
       .insert(episodes)
@@ -239,9 +246,202 @@ adminRoutes.post(
       })),
     );
 
+    if (generated.quizQuestions.length > 0) {
+      await db.insert(quizQuestions).values(
+        generated.quizQuestions.map((q, idx) => ({
+          episodeId: created.id,
+          sortOrder: idx + 1,
+          prompt: q.prompt,
+          optionsJson: q.options,
+          correctIndex: q.correctIndex,
+          hint: q.hint,
+          explanation: q.explanation,
+        })),
+      );
+    }
+
     return c.json({ episode: created }, 201);
   },
 );
+
+/**
+ * POST /api/admin/courses
+ * Creates a new Course directly from the Admin Portal.
+ */
+adminRoutes.post(
+  "/courses",
+  zValidator(
+    "json",
+    z.object({
+      title: z.string().min(2).max(120),
+      subject: z.string().min(2).max(60),
+      classGrade: z.number().int().min(1).max(12),
+      board: z.string().min(2).max(40).default("NCERT"),
+      description: z.string().min(4).max(500),
+      accentColor: z.string().default("#4F46E5"),
+    }),
+  ),
+  async (c) => {
+    const input = c.req.valid("json");
+    const slug = `${input.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)/g, "")}-${Date.now().toString(36)}`;
+
+    const [created] = await db
+      .insert(courses)
+      .values({
+        slug,
+        title: input.title,
+        subject: input.subject,
+        classGrade: input.classGrade,
+        board: input.board,
+        description: input.description,
+        accentColor: input.accentColor,
+      })
+      .returning();
+
+    return c.json({ course: created }, 201);
+  },
+);
+
+/**
+ * POST /api/admin/chapters
+ * Creates a new Chapter under an existing Course directly from the Admin Portal.
+ */
+adminRoutes.post(
+  "/chapters",
+  zValidator(
+    "json",
+    z.object({
+      courseId: z.string().uuid(),
+      title: z.string().min(2).max(120),
+      description: z.string().min(2).max(500).default("Curriculum chapter"),
+    }),
+  ),
+  async (c) => {
+    const input = c.req.valid("json");
+    const slug = `${input.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)/g, "")}-${Date.now().toString(36)}`;
+
+    const [created] = await db
+      .insert(chapters)
+      .values({
+        courseId: input.courseId,
+        slug,
+        title: input.title,
+        description: input.description,
+      })
+      .returning();
+
+    return c.json({ chapter: created }, 201);
+  },
+);
+
+/**
+ * GET /api/admin/usage
+ * Token, character, credit, and per-request AI spend breakdown ("where it went").
+ */
+adminRoutes.get("/usage", async (c) => {
+  const logs = await db
+    .select()
+    .from(aiUsageLogs)
+    .orderBy(desc(aiUsageLogs.createdAt))
+    .limit(100);
+
+  let totalInputTokens = 0;
+  let totalOutputTokens = 0;
+  let totalTokens = 0;
+  let totalCharacters = 0;
+  let totalCreditsUsed = 0;
+  let sarvamRequests = 0;
+
+  const productMap = new Map<
+    string,
+    {
+      product: string;
+      requests: number;
+      inputTokens: number;
+      outputTokens: number;
+      totalTokens: number;
+      charactersUsed: number;
+      creditsUsed: number;
+    }
+  >();
+
+  const featureMap = new Map<
+    string,
+    {
+      feature: string;
+      requests: number;
+      inputTokens: number;
+      outputTokens: number;
+      totalTokens: number;
+      charactersUsed: number;
+      creditsUsed: number;
+    }
+  >();
+
+  for (const row of logs) {
+    totalInputTokens += row.inputTokens;
+    totalOutputTokens += row.outputTokens;
+    totalTokens += row.totalTokens;
+    totalCharacters += row.charactersUsed;
+    totalCreditsUsed += row.creditsUsed;
+    if (row.provider === "sarvam") sarvamRequests += 1;
+
+    const prod = productMap.get(row.product) ?? {
+      product: row.product,
+      requests: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      charactersUsed: 0,
+      creditsUsed: 0,
+    };
+    prod.requests += 1;
+    prod.inputTokens += row.inputTokens;
+    prod.outputTokens += row.outputTokens;
+    prod.totalTokens += row.totalTokens;
+    prod.charactersUsed += row.charactersUsed;
+    prod.creditsUsed += row.creditsUsed;
+    productMap.set(row.product, prod);
+
+    const feat = featureMap.get(row.feature) ?? {
+      feature: row.feature,
+      requests: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      charactersUsed: 0,
+      creditsUsed: 0,
+    };
+    feat.requests += 1;
+    feat.inputTokens += row.inputTokens;
+    feat.outputTokens += row.outputTokens;
+    feat.totalTokens += row.totalTokens;
+    feat.charactersUsed += row.charactersUsed;
+    feat.creditsUsed += row.creditsUsed;
+    featureMap.set(row.feature, feat);
+  }
+
+  return c.json({
+    summary: {
+      totalRequests: logs.length,
+      sarvamRequests,
+      totalInputTokens,
+      totalOutputTokens,
+      totalTokens,
+      totalCharacters,
+      totalCreditsUsed: Number(totalCreditsUsed.toFixed(6)),
+    },
+    byProduct: Array.from(productMap.values()),
+    byFeature: Array.from(featureMap.values()),
+    recentLogs: logs,
+  });
+});
 
 /**
  * GET /api/admin/reports

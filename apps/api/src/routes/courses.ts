@@ -163,7 +163,7 @@ courseRoutes.get("/episodes/:id", requireAuth, async (c) => {
         language: targetLang ?? s.language,
         sourceRef: s.sourceRef,
       };
-    })
+    }),
   );
 
   return c.json({

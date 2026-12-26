@@ -1,6 +1,7 @@
-import { SarvamAIClient } from "sarvamai";
 import { SUPPORTED_LANGUAGES } from "@bujila/shared";
+import { SarvamAIClient } from "sarvamai";
 import { env } from "../env.js";
+import { type UsageContext, recordAiUsage } from "./usage-logger.js";
 
 const UNSAFE_PATTERNS = [
   /\b(suicide|self-harm|kill myself|bomb|weapon|porn|nsfw|drugs)\b/i,
@@ -30,30 +31,45 @@ export async function synthesizeSpeech(params: {
   text: string;
   language?: string;
   speaker?: "guru" | "pip";
+  usageContext?: UsageContext;
 }): Promise<TtsResult> {
   const languageCode = mapLanguageToSarvam(params.language ?? "en-IN");
   const speakerName = params.speaker === "pip" ? "anushka" : "abhilash";
+  const startedAt = Date.now();
+  const chars = params.text.slice(0, 500).length;
 
   if (env.SARVAM_API_KEY) {
     try {
-      const response = await fetch(`${env.SARVAM_API_BASE_URL}/text-to-speech`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "api-subscription-key": env.SARVAM_API_KEY,
+      const response = await fetch(
+        `${env.SARVAM_API_BASE_URL}/text-to-speech`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "api-subscription-key": env.SARVAM_API_KEY,
+          },
+          body: JSON.stringify({
+            inputs: [params.text.slice(0, 500)],
+            target_language_code: languageCode,
+            speaker: speakerName,
+            model: "bulbul:v2",
+            enable_preprocessing: true,
+          }),
         },
-        body: JSON.stringify({
-          inputs: [params.text.slice(0, 500)],
-          target_language_code: languageCode,
-          speaker: speakerName,
-          model: "bulbul:v2",
-          enable_preprocessing: true,
-        }),
-      });
+      );
 
       if (response.ok) {
         const data = (await response.json()) as { audios?: string[] };
         if (data.audios?.[0]) {
+          await recordAiUsage({
+            provider: "sarvam",
+            product: "bulbul:v2",
+            model: "bulbul:v2",
+            charactersUsed: chars,
+            latencyMs: Date.now() - startedAt,
+            status: "success",
+            usageContext: params.usageContext,
+          });
           return {
             audioBuffer: Buffer.from(data.audios[0], "base64"),
             contentType: "audio/wav",
@@ -62,8 +78,26 @@ export async function synthesizeSpeech(params: {
           };
         }
       }
+      await recordAiUsage({
+        provider: "sarvam",
+        product: "bulbul:v2",
+        model: "bulbul:v2",
+        charactersUsed: chars,
+        latencyMs: Date.now() - startedAt,
+        status: "error",
+        usageContext: params.usageContext,
+      });
     } catch (err) {
       console.warn("[Sarvam Bulbul TTS] Falling back to local audio:", err);
+      await recordAiUsage({
+        provider: "sarvam",
+        product: "bulbul:v2",
+        model: "bulbul:v2",
+        charactersUsed: chars,
+        latencyMs: Date.now() - startedAt,
+        status: "error",
+        usageContext: params.usageContext,
+      });
     }
   }
 
@@ -82,7 +116,9 @@ export async function transcribeSpeech(params: {
   audioBuffer: Buffer;
   mimeType: string;
   language?: string;
+  usageContext?: UsageContext;
 }): Promise<{ transcript: string; provider: "sarvam" | "mock" }> {
+  const startedAt = Date.now();
   if (env.SARVAM_API_KEY) {
     try {
       const form = new FormData();
@@ -91,24 +127,55 @@ export async function transcribeSpeech(params: {
       });
       form.append("file", blob, "voice.wav");
       form.append("model", "saaras:v2");
-      form.append("language_code", mapLanguageToSarvam(params.language ?? "en-IN"));
+      form.append(
+        "language_code",
+        mapLanguageToSarvam(params.language ?? "en-IN"),
+      );
 
-      const response = await fetch(`${env.SARVAM_API_BASE_URL}/speech-to-text`, {
-        method: "POST",
-        headers: {
-          "api-subscription-key": env.SARVAM_API_KEY,
+      const response = await fetch(
+        `${env.SARVAM_API_BASE_URL}/speech-to-text`,
+        {
+          method: "POST",
+          headers: {
+            "api-subscription-key": env.SARVAM_API_KEY,
+          },
+          body: form,
         },
-        body: form,
-      });
+      );
 
       if (response.ok) {
         const data = (await response.json()) as { transcript?: string };
         if (data.transcript) {
+          await recordAiUsage({
+            provider: "sarvam",
+            product: "saaras:v2",
+            model: "saaras:v2",
+            charactersUsed: data.transcript.length,
+            latencyMs: Date.now() - startedAt,
+            status: "success",
+            usageContext: params.usageContext,
+          });
           return { transcript: data.transcript, provider: "sarvam" };
         }
       }
+      await recordAiUsage({
+        provider: "sarvam",
+        product: "saaras:v2",
+        model: "saaras:v2",
+        latencyMs: Date.now() - startedAt,
+        status: "error",
+        usageContext: params.usageContext,
+      });
     } catch (err) {
       console.warn("[Sarvam Saaras STT] Falling back:", err);
+      await recordAiUsage({
+        provider: "sarvam",
+        product: "saaras:v2",
+        model: "saaras:v2",
+        latencyMs: Date.now() - startedAt,
+        status: "error",
+        usageContext: params.usageContext,
+      });
     }
   }
 
@@ -127,60 +194,127 @@ export async function generateChatCompletion(params: {
   temperature?: number;
   maxTokens?: number;
   model?: "sarvam-105b" | "sarvam-m";
+  usageContext?: UsageContext;
 }): Promise<string | null> {
+  const startedAt = Date.now();
+  const modelName = params.model ?? "sarvam-105b";
+
   if (env.SARVAM_API_KEY) {
     try {
-      const response = await fetch(`${env.SARVAM_API_BASE_URL}/v1/chat/completions`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${env.SARVAM_API_KEY}`,
+      const response = await fetch(
+        `${env.SARVAM_API_BASE_URL}/v1/chat/completions`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${env.SARVAM_API_KEY}`,
+          },
+          body: JSON.stringify({
+            model: modelName,
+            messages: [
+              { role: "system", content: params.systemPrompt },
+              { role: "user", content: params.userPrompt },
+            ],
+            temperature: params.temperature ?? 0.3,
+            max_tokens: params.maxTokens ?? 450,
+          }),
         },
-        body: JSON.stringify({
-          model: params.model ?? "sarvam-105b",
-          messages: [
-            { role: "system", content: params.systemPrompt },
-            { role: "user", content: params.userPrompt },
-          ],
-          temperature: params.temperature ?? 0.3,
-          max_tokens: params.maxTokens ?? 450,
-        }),
-      });
+      );
       if (response.ok) {
         const data = (await response.json()) as {
           choices?: Array<{ message?: { content?: string } }>;
+          usage?: {
+            prompt_tokens?: number;
+            completion_tokens?: number;
+            total_tokens?: number;
+          };
         };
         const content = data.choices?.[0]?.message?.content?.trim();
+        const inputTokens =
+          data.usage?.prompt_tokens ??
+          Math.ceil(
+            (params.systemPrompt.length + params.userPrompt.length) / 4,
+          );
+        const outputTokens =
+          data.usage?.completion_tokens ??
+          Math.ceil((content?.length ?? 0) / 4);
+        await recordAiUsage({
+          provider: "sarvam",
+          product: "sarvam-105b",
+          model: modelName,
+          inputTokens,
+          outputTokens,
+          totalTokens: data.usage?.total_tokens ?? inputTokens + outputTokens,
+          latencyMs: Date.now() - startedAt,
+          status: content ? "success" : "error",
+          usageContext: params.usageContext,
+        });
         if (content) return content;
+      } else {
+        await recordAiUsage({
+          provider: "sarvam",
+          product: "sarvam-105b",
+          model: modelName,
+          latencyMs: Date.now() - startedAt,
+          status: "error",
+          usageContext: params.usageContext,
+        });
       }
     } catch (err) {
       console.warn("[Sarvam 105B] Error:", err);
+      await recordAiUsage({
+        provider: "sarvam",
+        product: "sarvam-105b",
+        model: modelName,
+        latencyMs: Date.now() - startedAt,
+        status: "error",
+        usageContext: params.usageContext,
+      });
     }
   }
 
   if (env.OPENAI_API_KEY) {
     try {
-      const response = await fetch("https://api.openai.com/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+      const response = await fetch(
+        "https://api.openai.com/v1/chat/completions",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+          },
+          body: JSON.stringify({
+            model: "gpt-4o-mini",
+            messages: [
+              { role: "system", content: params.systemPrompt },
+              { role: "user", content: params.userPrompt },
+            ],
+            temperature: params.temperature ?? 0.3,
+            max_tokens: params.maxTokens ?? 450,
+          }),
         },
-        body: JSON.stringify({
-          model: "gpt-4o-mini",
-          messages: [
-            { role: "system", content: params.systemPrompt },
-            { role: "user", content: params.userPrompt },
-          ],
-          temperature: params.temperature ?? 0.3,
-          max_tokens: params.maxTokens ?? 450,
-        }),
-      });
+      );
       if (response.ok) {
         const data = (await response.json()) as {
           choices?: Array<{ message?: { content?: string } }>;
+          usage?: {
+            prompt_tokens?: number;
+            completion_tokens?: number;
+            total_tokens?: number;
+          };
         };
         const content = data.choices?.[0]?.message?.content?.trim();
+        await recordAiUsage({
+          provider: "openai",
+          product: "gpt-4o-mini",
+          model: "gpt-4o-mini",
+          inputTokens: data.usage?.prompt_tokens ?? 0,
+          outputTokens: data.usage?.completion_tokens ?? 0,
+          totalTokens: data.usage?.total_tokens ?? 0,
+          latencyMs: Date.now() - startedAt,
+          status: content ? "success" : "error",
+          usageContext: params.usageContext,
+        });
         if (content) return content;
       }
     } catch (err) {
@@ -193,12 +327,12 @@ export async function generateChatCompletion(params: {
 
 export function mapLanguageToSarvam(lang: string): string {
   const match = SUPPORTED_LANGUAGES.find(
-    (l) => l.code.toLowerCase() === lang.toLowerCase()
+    (l) => l.code.toLowerCase() === lang.toLowerCase(),
   );
   if (match) return match.code;
   const prefix = lang.toLowerCase().split("-")[0];
   const byPrefix = SUPPORTED_LANGUAGES.find((l) =>
-    l.code.toLowerCase().startsWith(`${prefix}-`)
+    l.code.toLowerCase().startsWith(`${prefix}-`),
   );
   return byPrefix?.code ?? "en-IN";
 }

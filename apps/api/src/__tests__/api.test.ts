@@ -1,16 +1,19 @@
-import { describe, it, expect } from "vitest";
-import { app } from "../app.js";
-import { evaluateTeachPip, evaluateLearnerDrawing } from "../services/agents.js";
-import {
-  translateWithMayura,
-  evaluateWithPrism,
-  parseDocumentWithSarvamVision,
-} from "../services/sarvam-adapters.js";
 import {
   SUPPORTED_LANGUAGES,
-  getBlockProgress,
   type WhiteboardBlock,
+  getBlockProgress,
 } from "@bujila/shared";
+import { describe, expect, it } from "vitest";
+import { app } from "../app.js";
+import {
+  evaluateLearnerDrawing,
+  evaluateTeachPip,
+} from "../services/agents.js";
+import {
+  evaluateWithPrism,
+  parseDocumentWithSarvamVision,
+  translateWithMayura,
+} from "../services/sarvam-adapters.js";
 
 describe("Bujila API & Core Logic", () => {
   it("GET /health returns ok", async () => {
@@ -32,7 +35,9 @@ describe("Bujila API & Core Logic", () => {
   });
 
   it("Supports at least 10 Indian languages for Bulbul/Saaras/Mayura", () => {
-    const indianLanguages = SUPPORTED_LANGUAGES.filter((l) => l.code !== "en-IN");
+    const indianLanguages = SUPPORTED_LANGUAGES.filter(
+      (l) => l.code !== "en-IN",
+    );
     expect(indianLanguages.length).toBeGreaterThanOrEqual(10);
   });
 

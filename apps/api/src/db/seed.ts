@@ -1,6 +1,9 @@
 import "dotenv/config";
+import type { WhiteboardBlock } from "@bujila/shared";
 import { eq } from "drizzle-orm";
 import { auth } from "../auth.js";
+import jaHira01 from "../data/lessons/ja-hira-01.json" with { type: "json" };
+import ma6Frac01 from "../data/lessons/ma6-frac-01.json" with { type: "json" };
 import { putMediaObject } from "../services/r2.js";
 import { synthesizeSpeech } from "../services/sarvam.js";
 import { db, pool } from "./index.js";
@@ -734,6 +737,318 @@ async function seed() {
       },
     ]);
   }
+
+  console.log("Seeding Japanese & NCERT Maths JSON lessons...");
+
+  interface JsonLesson {
+    id: string;
+    subject: { id: string; title: string };
+    chapter: { id: string; title: string; order: number };
+    title: string;
+    goal: string;
+    minutes: number;
+    textbookRef?: string;
+    voiceLanguage?: string;
+    steps: Array<{
+      id: string;
+      type: string;
+      say: string;
+      caption?: string;
+      kana?: string;
+      romaji?: string;
+      example?: { ja: string; romaji: string; meaning: string };
+      board?: {
+        kind: string;
+        items?: string[];
+        kana?: string;
+        strokeCount?: number;
+        parts?: number;
+        shaded?: number;
+        cuts?: string;
+        denominators?: number[];
+      };
+    }>;
+    practice: Array<{
+      id: string;
+      type: string;
+      prompt: string;
+      options?: string[];
+      answer: string | number | string[];
+      explanation: string;
+      hint?: string;
+    }>;
+    recap: string[];
+  }
+
+  async function seedJsonCourseLesson(params: {
+    courseSlug: string;
+    courseTitle: string;
+    subject: string;
+    classGrade: number;
+    board: string;
+    description: string;
+    accentColor: string;
+    sortOrder: number;
+    lesson: JsonLesson;
+    ttsLanguage: string;
+    pipPrompt: string;
+    pipRubricKeywords: string[];
+    drawPrompt: string;
+    drawExpectedLabels: string[];
+  }) {
+    const { lesson } = params;
+    let [jsonCourse] = await db
+      .select()
+      .from(courses)
+      .where(eq(courses.slug, params.courseSlug));
+
+    if (!jsonCourse) {
+      [jsonCourse] = await db
+        .insert(courses)
+        .values({
+          slug: params.courseSlug,
+          title: params.courseTitle,
+          subject: params.subject,
+          classGrade: params.classGrade,
+          board: params.board,
+          description: params.description,
+          accentColor: params.accentColor,
+          sortOrder: params.sortOrder,
+        })
+        .returning();
+    }
+
+    const existingChaps = await db
+      .select()
+      .from(chapters)
+      .where(eq(chapters.courseId, jsonCourse.id));
+
+    let chap = existingChaps.find((c) => c.slug === lesson.chapter.id);
+    if (!chap) {
+      [chap] = await db
+        .insert(chapters)
+        .values({
+          courseId: jsonCourse.id,
+          slug: lesson.chapter.id,
+          title: lesson.chapter.title,
+          description: lesson.goal,
+          sortOrder: lesson.chapter.order,
+        })
+        .returning();
+    }
+
+    const [existingEp] = await db
+      .select()
+      .from(episodes)
+      .where(eq(episodes.slug, lesson.id));
+
+    if (existingEp) return;
+
+    const [ep] = await db
+      .insert(episodes)
+      .values({
+        chapterId: chap.id,
+        slug: lesson.id,
+        title: lesson.title,
+        summary: lesson.goal,
+        storyHook: lesson.goal,
+        pipPrompt: params.pipPrompt,
+        pipRubricKeywords: params.pipRubricKeywords,
+        drawPrompt: params.drawPrompt,
+        drawExpectedLabels: params.drawExpectedLabels,
+        recapBullets: lesson.recap,
+        estimatedMinutes: lesson.minutes,
+        language: params.ttsLanguage,
+        sourceRef:
+          lesson.textbookRef ??
+          `${lesson.subject.title} • ${lesson.chapter.title}`,
+        reviewStatus: "approved",
+        reviewedBy: adminId,
+        reviewedAt: new Date(),
+        sortOrder: 1,
+      })
+      .returning();
+
+    for (let idx = 0; idx < lesson.steps.length; idx++) {
+      const s = lesson.steps[idx];
+      const blocks: WhiteboardBlock[] = [
+        {
+          id: `${lesson.id}-${s.id}-title`,
+          type: "title",
+          x: 70,
+          y: 64,
+          text: s.caption ?? lesson.title,
+          fontSize: 32,
+          appearAtMs: 150,
+          durationMs: 700,
+          color: params.accentColor,
+        },
+      ];
+
+      if (s.board?.kind === "kanaRow" && s.board.items) {
+        blocks.push({
+          id: `${lesson.id}-${s.id}-kanaRow`,
+          type: "kanaRow",
+          items: s.board.items,
+          appearAtMs: 500,
+          durationMs: 900,
+          color: params.accentColor,
+        });
+      } else if (s.board?.kind === "strokeOrder" && s.board.kana) {
+        blocks.push({
+          id: `${lesson.id}-${s.id}-stroke`,
+          type: "strokeOrder",
+          kana: s.board.kana,
+          strokeCount: s.board.strokeCount ?? 2,
+          romaji: s.example?.romaji,
+          meaning: s.example
+            ? `${s.example.ja} = ${s.example.meaning}`
+            : undefined,
+          appearAtMs: 500,
+          durationMs: 900,
+          color: params.accentColor,
+        });
+      } else if (s.type === "trace" && s.kana) {
+        blocks.push({
+          id: `${lesson.id}-${s.id}-trace`,
+          type: "strokeOrder",
+          kana: s.kana,
+          strokeCount: 2,
+          romaji: s.romaji,
+          meaning: "Trace along the guide",
+          appearAtMs: 300,
+          durationMs: 700,
+          color: "#F59E0B",
+        });
+      } else if (s.board?.kind === "circle") {
+        blocks.push({
+          id: `${lesson.id}-${s.id}-circle`,
+          type: "fractionCircle",
+          cx: 500,
+          cy: 305,
+          radius: 145,
+          parts: s.board.parts ?? 1,
+          shaded: s.board.shaded ?? 0,
+          unequal: s.board.cuts === "unequal",
+          label: s.caption,
+          appearAtMs: 400,
+          durationMs: 900,
+          color: params.accentColor,
+        });
+      } else if (s.board?.kind === "fractionStrips" && s.board.denominators) {
+        blocks.push({
+          id: `${lesson.id}-${s.id}-strips`,
+          type: "fractionStrips",
+          denominators: s.board.denominators,
+          appearAtMs: 400,
+          durationMs: 900,
+          color: params.accentColor,
+        });
+      } else {
+        blocks.push({
+          id: `${lesson.id}-${s.id}-callout`,
+          type: "callout",
+          x: 110,
+          y: 220,
+          text: s.say,
+          tone: "info",
+          appearAtMs: 300,
+          durationMs: 800,
+          color: params.accentColor,
+        });
+      }
+
+      const tts = await synthesizeSpeech({
+        text: s.say,
+        language: params.ttsLanguage,
+        speaker: "guru",
+      });
+      const stored = await putMediaObject(
+        `episodes/${lesson.id}/step-${idx + 1}.${tts.extension}`,
+        tts.audioBuffer,
+        tts.contentType,
+      );
+
+      const durationMs = Math.max(4500, s.say.length * 65);
+      await db.insert(episodeSteps).values({
+        episodeId: ep.id,
+        stepOrder: idx + 1,
+        stage:
+          idx === 0
+            ? "hook"
+            : idx === lesson.steps.length - 1
+              ? "recap"
+              : "concept",
+        title: s.caption ?? s.id,
+        narrationText: s.say,
+        simplerText: s.caption ?? s.say,
+        audioR2Key: stored.key,
+        captionsJson: [{ startMs: 0, endMs: durationMs, text: s.say }],
+        whiteboardJson: blocks,
+        durationMs,
+        language: params.ttsLanguage,
+        sourceRef: lesson.textbookRef ?? lesson.chapter.title,
+      });
+    }
+
+    const quizRows = lesson.practice
+      .filter((q) => Array.isArray(q.options) && q.options.length > 0)
+      .map((q, qIdx) => {
+        const opts = q.options ?? [];
+        const ansStr = String(q.answer);
+        const correctIdx = Math.max(0, opts.indexOf(ansStr));
+        return {
+          episodeId: ep.id,
+          sortOrder: qIdx + 1,
+          prompt: q.prompt,
+          optionsJson: opts,
+          correctIndex: correctIdx,
+          hint: q.hint ?? q.explanation,
+          explanation: q.explanation,
+        };
+      });
+
+    if (quizRows.length > 0) {
+      await db.insert(quizQuestions).values(quizRows);
+    }
+  }
+
+  await seedJsonCourseLesson({
+    courseSlug: "japanese-hiragana",
+    courseTitle: "Japanese — Hiragana Basics",
+    subject: "Japanese",
+    classGrade: 1,
+    board: "JLPT N5",
+    description:
+      "Read, hear, and trace Japanese Hiragana vowels with Bujila's interactive whiteboard.",
+    accentColor: "#E11D48",
+    sortOrder: 2,
+    lesson: jaHira01 as JsonLesson,
+    ttsLanguage: "en-IN",
+    pipPrompt:
+      "Explain the 5 Japanese vowels and give one example word you learned!",
+    pipRubricKeywords: ["a", "i", "u", "e", "o", "vowel"],
+    drawPrompt: "Draw the Hiragana vowel あ (a) or い (i) from memory.",
+    drawExpectedLabels: ["あ", "い"],
+  });
+
+  await seedJsonCourseLesson({
+    courseSlug: "maths-class-6-ncert",
+    courseTitle: "Maths — Ganita Prakash Class 6",
+    subject: "Maths",
+    classGrade: 6,
+    board: "NCERT",
+    description:
+      "Visual NCERT Class 6 Maths episodes with equal-share fractions and interactive strips.",
+    accentColor: "#D97706",
+    sortOrder: 3,
+    lesson: ma6Frac01 as JsonLesson,
+    ttsLanguage: "en-IN",
+    pipPrompt: "Why is 1/2 bigger than 1/4 when sharing a pitha?",
+    pipRubricKeywords: ["equal", "parts", "half", "fourth", "smaller"],
+    drawPrompt: "Draw a circle cut into 4 equal parts and shade 1/4.",
+    drawExpectedLabels: ["1/4", "equal", "whole"],
+  });
 
   console.log("Seed complete!");
   console.log("  Admin:   admin@bujila.in / Admin@12345");

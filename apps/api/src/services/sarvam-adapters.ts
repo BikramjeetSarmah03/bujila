@@ -6,6 +6,7 @@ import {
   synthesizeSpeech,
   transcribeSpeech,
 } from "./sarvam.js";
+import { type UsageContext, recordAiUsage } from "./usage-logger.js";
 
 /**
  * Mayura / Sarvam Translate Adapter:
@@ -15,6 +16,7 @@ export async function translateWithMayura(params: {
   text: string;
   sourceLanguage?: string;
   targetLanguage: string;
+  usageContext?: UsageContext;
 }): Promise<{ translatedText: string; provider: "sarvam" | "mock" }> {
   const source = mapLanguageToSarvam(params.sourceLanguage ?? "en-IN");
   const target = mapLanguageToSarvam(params.targetLanguage);
@@ -22,6 +24,8 @@ export async function translateWithMayura(params: {
     return { translatedText: params.text, provider: "mock" };
   }
 
+  const startedAt = Date.now();
+  const chars = params.text.slice(0, 1000).length;
   const client = getSarvamClient();
   if (client) {
     try {
@@ -32,10 +36,28 @@ export async function translateWithMayura(params: {
         model: "mayura:v1",
       });
       if (res.translated_text) {
+        await recordAiUsage({
+          provider: "sarvam",
+          product: "mayura:v1",
+          model: "mayura:v1",
+          charactersUsed: chars,
+          latencyMs: Date.now() - startedAt,
+          status: "success",
+          usageContext: params.usageContext,
+        });
         return { translatedText: res.translated_text, provider: "sarvam" };
       }
     } catch (err) {
       console.warn("[Sarvam Mayura Translate] Falling back:", err);
+      await recordAiUsage({
+        provider: "sarvam",
+        product: "mayura:v1",
+        model: "mayura:v1",
+        charactersUsed: chars,
+        latencyMs: Date.now() - startedAt,
+        status: "error",
+        usageContext: params.usageContext,
+      });
     }
   }
 
@@ -53,13 +75,16 @@ export async function evaluateWithPrism(params: {
   topic: string;
   rubricKeywords: string[];
   explanationText: string;
+  usageContext?: UsageContext;
 }): Promise<{
   understood: boolean;
   confidence: number;
   provider: "sarvam" | "mock";
 }> {
+  const startedAt = Date.now();
   if (env.SARVAM_API_KEY) {
     try {
+      const promptText = `Topic: ${params.topic}. Key concepts: ${params.rubricKeywords.join(", ")}. Student explanation: "${params.explanationText}". Did the student explain the core concept clearly?`;
       const response = await fetch(`${env.SARVAM_API_BASE_URL}/v1/decisions`, {
         method: "POST",
         headers: {
@@ -67,7 +92,7 @@ export async function evaluateWithPrism(params: {
           "api-subscription-key": env.SARVAM_API_KEY,
         },
         body: JSON.stringify({
-          prompt: `Topic: ${params.topic}. Key concepts: ${params.rubricKeywords.join(", ")}. Student explanation: "${params.explanationText}". Did the student explain the core concept clearly?`,
+          prompt: promptText,
           options: ["yes", "no"],
         }),
       });
@@ -76,21 +101,51 @@ export async function evaluateWithPrism(params: {
           decision?: string;
           probabilities?: Record<string, number>;
         };
-        const yesProb = data.probabilities?.yes ?? (data.decision === "yes" ? 0.85 : 0.35);
+        const yesProb =
+          data.probabilities?.yes ?? (data.decision === "yes" ? 0.85 : 0.35);
+        await recordAiUsage({
+          provider: "sarvam",
+          product: "sarvam-prism",
+          model: "sarvam-prism",
+          inputTokens: Math.ceil(promptText.length / 4),
+          outputTokens: 8,
+          latencyMs: Date.now() - startedAt,
+          status: "success",
+          usageContext: params.usageContext,
+        });
         return {
           understood: yesProb >= 0.55,
           confidence: Number(yesProb.toFixed(2)),
           provider: "sarvam",
         };
       }
+      await recordAiUsage({
+        provider: "sarvam",
+        product: "sarvam-prism",
+        model: "sarvam-prism",
+        latencyMs: Date.now() - startedAt,
+        status: "error",
+        usageContext: params.usageContext,
+      });
     } catch (err) {
       console.warn("[Sarvam Prism] Falling back:", err);
+      await recordAiUsage({
+        provider: "sarvam",
+        product: "sarvam-prism",
+        model: "sarvam-prism",
+        latencyMs: Date.now() - startedAt,
+        status: "error",
+        usageContext: params.usageContext,
+      });
     }
   }
 
   const lower = params.explanationText.toLowerCase();
-  const hits = params.rubricKeywords.filter((k) => lower.includes(k.toLowerCase())).length;
-  const ratio = params.rubricKeywords.length > 0 ? hits / params.rubricKeywords.length : 1;
+  const hits = params.rubricKeywords.filter((k) =>
+    lower.includes(k.toLowerCase()),
+  ).length;
+  const ratio =
+    params.rubricKeywords.length > 0 ? hits / params.rubricKeywords.length : 1;
   const confidence = Number(Math.min(0.98, 0.25 + ratio * 0.7).toFixed(2));
   return {
     understood: confidence >= 0.55,
@@ -138,7 +193,10 @@ export async function parseDocumentWithSarvamVision(params: {
             extractedSummary: data.text.slice(0, 300),
             stepByStepHints: hintReply
               ? hintReply.split("\n").filter(Boolean)
-              : ["Identify the key science concept first.", "Compare mass and volume."],
+              : [
+                  "Identify the key science concept first.",
+                  "Compare mass and volume.",
+                ],
             provider: "sarvam",
           };
         }
@@ -182,7 +240,11 @@ export async function runVoiceAgentTurn(params: {
   userText: string;
   language: string;
   context: string;
-}): Promise<{ replyText: string; audioBase64: string; provider: "sarvam" | "mock" }> {
+}): Promise<{
+  replyText: string;
+  audioBase64: string;
+  provider: "sarvam" | "mock";
+}> {
   const llm = await generateChatCompletion({
     systemPrompt: `You are Bujila, a friendly Indian school tutor. Reply in ${mapLanguageToSarvam(params.language)} in 2 short sentences.`,
     userPrompt: `Context: ${params.context}\nStudent: ${params.userText}`,

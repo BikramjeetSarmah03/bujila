@@ -8,7 +8,7 @@ export function StatCard({
 }: {
   icon: React.ReactNode;
   label: string;
-  value: number;
+  value: number | string;
 }) {
   return (
     <Card className="p-4">

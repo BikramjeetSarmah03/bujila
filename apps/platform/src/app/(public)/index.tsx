@@ -215,7 +215,7 @@ export default function OnboardingGateScreen() {
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Image
-        source={require("@bujila/assets/brand/bujilo-wordmark.png")}
+        source={require("@bujila/assets/brand/bujila-wordmark.png")}
         style={styles.wordmark}
         resizeMode="contain"
       />

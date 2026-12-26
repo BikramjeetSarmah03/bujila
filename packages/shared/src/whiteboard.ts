@@ -84,6 +84,35 @@ export const CalloutBlockSchema = WhiteboardBlockBase.extend({
   tone: z.enum(["info", "tip", "warning"]).default("tip"),
 });
 
+export const KanaRowBlockSchema = WhiteboardBlockBase.extend({
+  type: z.literal("kanaRow"),
+  items: z.array(z.string()),
+});
+
+export const StrokeOrderBlockSchema = WhiteboardBlockBase.extend({
+  type: z.literal("strokeOrder"),
+  kana: z.string(),
+  strokeCount: z.number().int().min(1),
+  romaji: z.string().optional(),
+  meaning: z.string().optional(),
+});
+
+export const FractionCircleBlockSchema = WhiteboardBlockBase.extend({
+  type: z.literal("fractionCircle"),
+  cx: z.number().default(500),
+  cy: z.number().default(300),
+  radius: z.number().default(150),
+  parts: z.number().int().min(1),
+  shaded: z.number().int().min(0),
+  unequal: z.boolean().default(false),
+  label: z.string().optional(),
+});
+
+export const FractionStripsBlockSchema = WhiteboardBlockBase.extend({
+  type: z.literal("fractionStrips"),
+  denominators: z.array(z.number().int().min(1)),
+});
+
 export const WhiteboardBlockSchema = z.discriminatedUnion("type", [
   TitleBlockSchema,
   TextBlockSchema,
@@ -92,6 +121,10 @@ export const WhiteboardBlockSchema = z.discriminatedUnion("type", [
   ArrowBlockSchema,
   HighlightBlockSchema,
   CalloutBlockSchema,
+  KanaRowBlockSchema,
+  StrokeOrderBlockSchema,
+  FractionCircleBlockSchema,
+  FractionStripsBlockSchema,
 ]);
 
 export type WhiteboardBlock = z.infer<typeof WhiteboardBlockSchema>;
