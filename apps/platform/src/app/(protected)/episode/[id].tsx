@@ -10,7 +10,12 @@ import {
   THEME,
   type TeachPipResponse,
 } from "@bujila/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Audio, InterruptionModeAndroid } from "expo-av";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import {
@@ -52,7 +57,12 @@ interface EpisodeDetailResponse {
     recapBullets: string[];
     language: string;
     sourceRef: string;
-    steps: EpisodeStepDto[];
+    steps: Array<
+      EpisodeStepDto & {
+        romanizedText?: string | null;
+        englishText?: string | null;
+      }
+    >;
     quizQuestions: Array<{
       id: string;
       prompt: string;
@@ -77,17 +87,23 @@ export default function EpisodePlayerScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  const preferredLanguage = useBujilaStore((s) => s.preferredLanguage);
-  const setPreferredLanguage = useBujilaStore((s) => s.setPreferredLanguage);
+  const textLanguage = useBujilaStore((s) => s.textLanguage);
+  const voiceLanguage = useBujilaStore((s) => s.voiceLanguage);
+  const setTextLanguage = useBujilaStore((s) => s.setTextLanguage);
+  const setVoiceLanguage = useBujilaStore((s) => s.setVoiceLanguage);
   const [langModalOpen, setLangModalOpen] = useState(false);
+  const [langModalTarget, setLangModalTarget] = useState<"text" | "voice">(
+    "text",
+  );
 
-  const { data, isLoading } = useQuery({
-    queryKey: ["episode", id, preferredLanguage],
+  const { data, isLoading, isFetching } = useQuery({
+    queryKey: ["episode", id, textLanguage, voiceLanguage],
     queryFn: () =>
       mobileFetch<EpisodeDetailResponse>(
-        `/api/courses/episodes/${id}?lang=${encodeURIComponent(preferredLanguage)}`,
+        `/api/courses/episodes/${id}?textLang=${encodeURIComponent(textLanguage)}&voiceLang=${encodeURIComponent(voiceLanguage)}`,
       ),
     enabled: Boolean(id),
+    placeholderData: keepPreviousData,
   });
 
   const ep = data?.episode;
@@ -157,9 +173,9 @@ export default function EpisodePlayerScreen() {
   useEffect(() => {
     const spots = [
       { x: 0, y: 0 },
-      { x: -75, y: -6 },
-      { x: -145, y: 0 },
-      { x: -40, y: -12 },
+      { x: 55, y: -6 },
+      { x: 115, y: 0 },
+      { x: 30, y: -12 },
     ];
     const target = spots[stepIdx % spots.length] ?? { x: 0, y: 0 };
     const easing = Easing.inOut(Easing.ease);
@@ -400,8 +416,11 @@ export default function EpisodePlayerScreen() {
         }
       } catch (err) {
         console.warn("[Audio] Playback error for", playableUrl, err);
+        const msg = err instanceof Error ? err.message : "failed";
         setAudioStatus(
-          `Audio err: ${err instanceof Error ? err.message : "failed"}`,
+          msg.includes("AudioFocusNotAcquiredException")
+            ? "Audio blocked by active call"
+            : `Audio err: ${msg}`,
         );
       }
     }
@@ -594,7 +613,8 @@ export default function EpisodePlayerScreen() {
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
             <Globe size={12} color={THEME.primary} />
             <Text style={styles.headerChipText}>
-              {preferredLanguage.split("-")[0]?.toUpperCase() ?? "EN"}
+              {textLanguage.split("-")[0]?.toUpperCase() ?? "EN"}/
+              {voiceLanguage.split("-")[0]?.toUpperCase() ?? "EN"}
             </Text>
           </View>
         </TouchableOpacity>
@@ -659,7 +679,40 @@ export default function EpisodePlayerScreen() {
           </View>
 
           <View style={styles.captionBox}>
+            <View style={styles.captionLangRow}>
+              <Text style={styles.captionLangTag}>
+                TEXT:{" "}
+                {SUPPORTED_LANGUAGES.find((l) => l.code === textLanguage)
+                  ?.nativeLabel ?? textLanguage}
+              </Text>
+              {isFetching ? (
+                <View
+                  style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
+                >
+                  <ActivityIndicator size="small" color={THEME.primary} />
+                  <Text style={styles.captionLangTag}>Updating...</Text>
+                </View>
+              ) : (
+                <Text style={styles.captionLangTag}>
+                  VOICE:{" "}
+                  {SUPPORTED_LANGUAGES.find((l) => l.code === voiceLanguage)
+                    ?.nativeLabel ?? voiceLanguage}
+                </Text>
+              )}
+            </View>
             <Text style={styles.captionText}>{activeCaption}</Text>
+            {step.romanizedText ? (
+              <Text style={styles.captionSubText}>({step.romanizedText})</Text>
+            ) : null}
+            {step.englishText && textLanguage !== "en-IN" ? (
+              <Text style={styles.captionEnText}>[{step.englishText}]</Text>
+            ) : null}
+            {step.romanizedText ? (
+              <Text style={styles.captionSubText}>({step.romanizedText})</Text>
+            ) : null}
+            {step.englishText && textLanguage !== "en-IN" ? (
+              <Text style={styles.captionEnText}>[{step.englishText}]</Text>
+            ) : null}
           </View>
 
           <View style={styles.controlsRow}>
@@ -1049,17 +1102,56 @@ export default function EpisodePlayerScreen() {
       <Modal visible={langModalOpen} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Text style={styles.cardTitle}>Choose Voice & Lesson Language</Text>
-            <ScrollView style={{ maxHeight: 320 }}>
+            <Text style={styles.cardTitle}>Text & Voice Languages</Text>
+            <View style={styles.actionRow}>
+              <TouchableOpacity
+                style={[
+                  styles.ctrlBtn,
+                  langModalTarget === "text" && styles.ctrlActive,
+                ]}
+                onPress={() => setLangModalTarget("text")}
+              >
+                <Text
+                  style={[
+                    styles.ctrlText,
+                    langModalTarget === "text" && { color: "#FFFFFF" },
+                  ]}
+                >
+                  Text ({textLanguage.split("-")[0]?.toUpperCase()})
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.ctrlBtn,
+                  langModalTarget === "voice" && styles.ctrlActive,
+                ]}
+                onPress={() => setLangModalTarget("voice")}
+              >
+                <Text
+                  style={[
+                    styles.ctrlText,
+                    langModalTarget === "voice" && { color: "#FFFFFF" },
+                  ]}
+                >
+                  Voice ({voiceLanguage.split("-")[0]?.toUpperCase()})
+                </Text>
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={{ maxHeight: 300 }}>
               <View style={{ gap: 8 }}>
                 {SUPPORTED_LANGUAGES.map((lang) => {
-                  const active = preferredLanguage === lang.code;
+                  const currentCode =
+                    langModalTarget === "text" ? textLanguage : voiceLanguage;
+                  const active = currentCode === lang.code;
                   return (
                     <TouchableOpacity
                       key={lang.code}
                       onPress={() => {
-                        setPreferredLanguage(lang.code);
-                        setLangModalOpen(false);
+                        if (langModalTarget === "text") {
+                          setTextLanguage(lang.code);
+                        } else {
+                          setVoiceLanguage(lang.code);
+                        }
                       }}
                       style={[styles.optBtn, active && styles.optSelected]}
                     >
@@ -1077,10 +1169,10 @@ export default function EpisodePlayerScreen() {
               </View>
             </ScrollView>
             <TouchableOpacity
-              style={styles.ctrlBtn}
+              style={styles.nextBtn}
               onPress={() => setLangModalOpen(false)}
             >
-              <Text style={styles.ctrlText}>Close</Text>
+              <Text style={styles.nextText}>Done</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -1198,7 +1290,7 @@ const styles = StyleSheet.create({
   },
   boardTeacher: {
     position: "absolute",
-    right: 8,
+    left: 8,
     bottom: -18,
     width: 82,
     height: 82,
@@ -1212,12 +1304,38 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     padding: 14,
     paddingRight: 20,
+    gap: 6,
+  },
+  captionLangRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  captionLangTag: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: THEME.primary,
+    letterSpacing: 0.4,
   },
   captionText: {
     color: THEME.text,
     fontSize: 14,
     fontWeight: "700",
     lineHeight: 20,
+    textAlign: "center",
+  },
+  captionSubText: {
+    color: THEME.primary,
+    fontSize: 12,
+    fontWeight: "700",
+    lineHeight: 17,
+    textAlign: "center",
+  },
+  captionEnText: {
+    color: THEME.muted,
+    fontSize: 12,
+    fontWeight: "600",
+    lineHeight: 16,
     textAlign: "center",
   },
   audioBadge: {

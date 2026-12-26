@@ -70,6 +70,59 @@ export async function translateWithMayura(params: {
 }
 
 /**
+ * Transliterates Indic script (Assamese, Hindi, Bengali, etc.) into Romanized Latin letters
+ * so learners can read & pronounce it in English letters.
+ */
+export async function transliterateToRoman(params: {
+  text: string;
+  sourceLanguage: string;
+  usageContext?: UsageContext;
+}): Promise<string | null> {
+  const mapped = mapLanguageToSarvam(params.sourceLanguage);
+  if (mapped === "en-IN") return null;
+  const sourceCode = mapped === "as-IN" ? "bn-IN" : mapped;
+  const startedAt = Date.now();
+  const inputSlice = params.text.slice(0, 1000);
+
+  if (env.SARVAM_API_KEY) {
+    try {
+      const response = await fetch(`${env.SARVAM_API_BASE_URL}/transliterate`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "api-subscription-key": env.SARVAM_API_KEY,
+        },
+        body: JSON.stringify({
+          input: inputSlice,
+          source_language_code: sourceCode,
+          target_language_code: "en-IN",
+        }),
+      });
+      if (response.ok) {
+        const data = (await response.json()) as {
+          transliterated_text?: string;
+        };
+        if (data.transliterated_text) {
+          await recordAiUsage({
+            provider: "sarvam",
+            product: "mayura:v1",
+            model: "transliterate",
+            charactersUsed: inputSlice.length,
+            latencyMs: Date.now() - startedAt,
+            status: "success",
+            usageContext: params.usageContext,
+          });
+          return data.transliterated_text;
+        }
+      }
+    } catch (err) {
+      console.warn("[Sarvam Transliterate] Error:", err);
+    }
+  }
+  return null;
+}
+
+/**
  * Sarvam Prism Decisions Adapter:
  * Evaluates yes/no + confidence probability for Teach Pip comprehension checks.
  */

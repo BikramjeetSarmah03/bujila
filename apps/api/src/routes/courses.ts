@@ -8,6 +8,7 @@ import {
   episodeSteps,
   episodes,
   quizQuestions,
+  stepTranslations,
 } from "../db/schema.js";
 import { type AppEnv, requireAuth } from "../middleware/auth.js";
 import {
@@ -15,7 +16,10 @@ import {
   putMediaObject,
   resolveMediaUrl,
 } from "../services/r2.js";
-import { translateWithMayura } from "../services/sarvam-adapters.js";
+import {
+  translateWithMayura,
+  transliterateToRoman,
+} from "../services/sarvam-adapters.js";
 import { synthesizeSpeech } from "../services/sarvam.js";
 
 export const courseRoutes = new Hono<AppEnv>();
@@ -98,7 +102,9 @@ courseRoutes.get("/episodes/:id", requireAuth, async (c) => {
   if (!episodeId) {
     return c.json({ error: "Missing episode id" }, 400);
   }
-  const targetLang = c.req.query("lang");
+  const legacyLang = c.req.query("lang");
+  const textLang = c.req.query("textLang") || legacyLang;
+  const voiceLang = c.req.query("voiceLang") || legacyLang;
 
   const [episode] = await db
     .select()
@@ -133,56 +139,118 @@ courseRoutes.get("/episodes/:id", requireAuth, async (c) => {
       ),
     );
 
+  async function getOrCreateStepTranslation(
+    s: (typeof steps)[number],
+    lang: string,
+  ) {
+    const [cached] = await db
+      .select()
+      .from(stepTranslations)
+      .where(
+        and(
+          eq(stepTranslations.stepId, s.id),
+          eq(stepTranslations.language, lang),
+        ),
+      );
+    if (cached) {
+      return {
+        narrationText: cached.narrationText,
+        simplerText: cached.simplerText,
+        romanizedText: cached.romanizedText,
+      };
+    }
+
+    const [nRes, simRes] = await Promise.all([
+      translateWithMayura({
+        text: s.narrationText,
+        sourceLanguage: s.language,
+        targetLanguage: lang,
+        usageContext: {
+          feature: "playback.translate",
+          userId: authUser.id,
+          episodeId: episode.id,
+          details: `${episode.slug} text (${lang})`,
+        },
+      }),
+      translateWithMayura({
+        text: s.simplerText,
+        sourceLanguage: s.language,
+        targetLanguage: lang,
+        usageContext: {
+          feature: "playback.translate",
+          userId: authUser.id,
+          episodeId: episode.id,
+          details: `${episode.slug} simpler (${lang})`,
+        },
+      }),
+    ]);
+
+    const romanized = await transliterateToRoman({
+      text: nRes.translatedText,
+      sourceLanguage: lang,
+      usageContext: {
+        feature: "playback.transliterate",
+        userId: authUser.id,
+        episodeId: episode.id,
+        details: `${episode.slug} (${lang})`,
+      },
+    });
+
+    await db
+      .insert(stepTranslations)
+      .values({
+        stepId: s.id,
+        language: lang,
+        narrationText: nRes.translatedText,
+        simplerText: simRes.translatedText,
+        romanizedText: romanized,
+      })
+      .onConflictDoNothing();
+
+    return {
+      narrationText: nRes.translatedText,
+      simplerText: simRes.translatedText,
+      romanizedText: romanized,
+    };
+  }
+
   const translatedSteps = await Promise.all(
     steps.map(async (s) => {
       let narrationText = s.narrationText;
       let simplerText = s.simplerText;
       let audioKey = s.audioR2Key;
       let captions = s.captionsJson;
+      let romanizedText: string | null = null;
+      const englishText = s.language.startsWith("en") ? s.narrationText : null;
 
-      if (targetLang && targetLang !== s.language) {
-        const [nRes, simRes] = await Promise.all([
-          translateWithMayura({
-            text: s.narrationText,
-            sourceLanguage: s.language,
-            targetLanguage: targetLang,
-            usageContext: {
-              feature: "playback.translate",
-              userId: authUser.id,
-              episodeId: episode.id,
-              details: `${episode.slug} (${targetLang})`,
-            },
-          }),
-          translateWithMayura({
-            text: s.simplerText,
-            sourceLanguage: s.language,
-            targetLanguage: targetLang,
-            usageContext: {
-              feature: "playback.translate",
-              userId: authUser.id,
-              episodeId: episode.id,
-              details: `${episode.slug} (${targetLang})`,
-            },
-          }),
-        ]);
-        narrationText = nRes.translatedText;
-        simplerText = simRes.translatedText;
+      if (textLang && textLang !== s.language) {
+        const tr = await getOrCreateStepTranslation(s, textLang);
+        narrationText = tr.narrationText;
+        simplerText = tr.simplerText;
+        romanizedText = tr.romanizedText;
         captions = [{ startMs: 0, endMs: s.durationMs, text: narrationText }];
+      }
 
-        const regionalKey = `episodes/${episode.slug}/step-${s.stepOrder}-${targetLang}.wav`;
-        const cached = await getMediaObject(regionalKey);
-        if (cached) {
+      if (voiceLang && voiceLang !== s.language) {
+        const regionalKey = `episodes/${episode.slug}/step-${s.stepOrder}-${voiceLang}.wav`;
+        const cachedAudio = await getMediaObject(regionalKey);
+        if (cachedAudio) {
           audioKey = regionalKey;
         } else {
+          const voiceText =
+            voiceLang === textLang
+              ? narrationText
+              : (await getOrCreateStepTranslation(s, voiceLang)).narrationText;
+
           const tts = await synthesizeSpeech({
-            text: narrationText,
-            language: targetLang,
+            text: voiceText,
+            language: voiceLang,
             speaker: "guru",
             usageContext: {
               feature: "playback.regional_tts",
               userId: authUser.id,
               episodeId: episode.id,
-              details: `${episode.slug} step ${s.stepOrder} (${targetLang})`,
+              details: `${episode.slug} step ${s.stepOrder} (${voiceLang})`,
             },
           });
           const stored = await putMediaObject(
@@ -201,11 +269,13 @@ courseRoutes.get("/episodes/:id", requireAuth, async (c) => {
         title: s.title,
         narrationText,
         simplerText,
+        romanizedText,
+        englishText,
         captions,
         whiteboardBlocks: s.whiteboardJson,
         audioUrl: resolveMediaUrl(audioKey),
         durationMs: s.durationMs,
-        language: targetLang ?? s.language,
+        language: voiceLang ?? textLang ?? s.language,
         sourceRef: s.sourceRef,
       };
     }),
@@ -214,7 +284,9 @@ courseRoutes.get("/episodes/:id", requireAuth, async (c) => {
   return c.json({
     episode: {
       ...episode,
-      language: targetLang ?? episode.language,
+      language: voiceLang ?? textLang ?? episode.language,
+      textLanguage: textLang ?? episode.language,
+      voiceLanguage: voiceLang ?? episode.language,
       steps: translatedSteps,
       quizQuestions: questions.map((q) => ({
         id: q.id,

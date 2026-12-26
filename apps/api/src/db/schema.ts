@@ -349,3 +349,21 @@ export const aiWallet = pgTable("ai_wallet", {
     .default(100),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
+
+export const stepTranslations = pgTable(
+  "step_translations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    stepId: uuid("step_id")
+      .notNull()
+      .references(() => episodeSteps.id, { onDelete: "cascade" }),
+    language: text("language").notNull(),
+    narrationText: text("narration_text").notNull(),
+    simplerText: text("simpler_text").notNull(),
+    romanizedText: text("romanized_text"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("step_translations_step_lang_idx").on(t.stepId, t.language),
+  ],
+);

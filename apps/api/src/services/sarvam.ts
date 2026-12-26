@@ -34,7 +34,7 @@ export async function synthesizeSpeech(params: {
   usageContext?: UsageContext;
 }): Promise<TtsResult> {
   const languageCode = mapLanguageToSarvam(params.language ?? "en-IN");
-  const speakerName = params.speaker === "pip" ? "ritu" : "shubh";
+  const speakerName = params.speaker === "pip" ? "ritu" : "priya";
   const startedAt = Date.now();
   const textSlice = params.text.slice(0, 2500);
   const chars = textSlice.length;
@@ -53,6 +53,9 @@ export async function synthesizeSpeech(params: {
             target_language_code: langCode,
             speaker: speakerName,
             model: "bulbul:v3",
+            pace: 0.96,
+            temperature: 0.75,
+            speech_sample_rate: 24000,
           }),
         });
 
