@@ -29,6 +29,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Animated,
   Image,
   Modal,
   ScrollView,
@@ -137,6 +138,54 @@ export default function EpisodePlayerScreen() {
   const replySoundRef = useRef<Audio.Sound | null>(null);
   const recordingRef = useRef<Audio.Recording | null>(null);
   const [audioStatus, setAudioStatus] = useState<string>("");
+  const mascotX = useRef(new Animated.Value(0)).current;
+  const mascotY = useRef(new Animated.Value(0)).current;
+  const mascotBob = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const spots = [
+      { x: 0, y: 0 },
+      { x: -220, y: -12 },
+      { x: -16, y: -140 },
+      { x: -115, y: 0 },
+    ];
+    const target = spots[stepIdx % spots.length] ?? { x: 0, y: 0 };
+    Animated.parallel([
+      Animated.spring(mascotX, {
+        toValue: target.x,
+        useNativeDriver: true,
+        friction: 7,
+      }),
+      Animated.spring(mascotY, {
+        toValue: target.y,
+        useNativeDriver: true,
+        friction: 7,
+      }),
+    ]).start();
+  }, [stepIdx, mascotX, mascotY]);
+
+  useEffect(() => {
+    if (!isPlaying || stageMode !== "lesson") {
+      mascotBob.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(mascotBob, {
+          toValue: -6,
+          duration: 450,
+          useNativeDriver: true,
+        }),
+        Animated.timing(mascotBob, {
+          toValue: 0,
+          duration: 450,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [isPlaying, stageMode, mascotBob]);
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
   const speedRef = useRef(speed);
@@ -514,15 +563,33 @@ export default function EpisodePlayerScreen() {
               blocks={step.whiteboardBlocks}
               currentMs={currentMs}
             />
-            <Image
-              source={
-                isPlaying
-                  ? require("@bujila/assets/mascot/bujila/poses/bujila-speaking.png")
-                  : require("@bujila/assets/mascot/bujila/poses/bujila-teaching-chalk.png")
-              }
-              style={styles.boardTeacher}
-              resizeMode="contain"
-            />
+            <Animated.View
+              style={[
+                styles.boardTeacher,
+                {
+                  transform: [
+                    { translateX: mascotX },
+                    { translateY: Animated.add(mascotY, mascotBob) },
+                  ],
+                },
+              ]}
+            >
+              <Image
+                source={
+                  !isPlaying
+                    ? require("@bujila/assets/mascot/bujila/poses/bujila-teaching-chalk.png")
+                    : stepIdx === 0
+                      ? require("@bujila/assets/mascot/bujila/poses/bujila-waving.png")
+                      : stepIdx % 3 === 1
+                        ? require("@bujila/assets/mascot/bujila/poses/bujila-pointing.png")
+                        : stepIdx % 3 === 2
+                          ? require("@bujila/assets/mascot/bujila/poses/bujila-thinking.png")
+                          : require("@bujila/assets/mascot/bujila/poses/bujila-speaking.png")
+                }
+                style={{ width: "100%", height: "100%" }}
+                resizeMode="contain"
+              />
+            </Animated.View>
           </View>
 
           <View style={styles.captionBox}>
