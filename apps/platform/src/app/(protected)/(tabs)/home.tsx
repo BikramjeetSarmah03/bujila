@@ -8,6 +8,7 @@ import {
   Play,
   Sparkles,
 } from "lucide-react-native";
+import { useState } from "react";
 import {
   Image,
   ScrollView,
@@ -21,14 +22,17 @@ export default function HomeScreen() {
   const router = useRouter();
   const meQuery = useLearnerMe();
   const coursesQuery = useCourses();
+  const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
 
   const profile = meQuery.data?.profile;
   const missions = meQuery.data?.missions ?? [];
   const allCourses = coursesQuery.data?.courses ?? [];
+  const activeCourse =
+    allCourses.find((c) => c.id === selectedCourseId) ?? allCourses[0];
   const nextEpisode =
-    allCourses[0]?.chapters[0]?.episodes.find(
+    activeCourse?.chapters[0]?.episodes.find(
       (e) => e.unlocked && e.progress?.status !== "completed",
-    ) ?? allCourses[0]?.chapters[0]?.episodes[0];
+    ) ?? activeCourse?.chapters[0]?.episodes[0];
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
@@ -51,11 +55,46 @@ export default function HomeScreen() {
         />
       </View>
 
+      {/* Choose What To Learn */}
+      {allCourses.length > 0 && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 8 }}
+        >
+          {allCourses.map((c) => {
+            const isSelected = activeCourse?.id === c.id;
+            return (
+              <TouchableOpacity
+                key={c.id}
+                onPress={() => setSelectedCourseId(c.id)}
+                style={[
+                  styles.courseChip,
+                  isSelected && styles.courseChipActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.courseChipText,
+                    isSelected && { color: "#FFFFFF" },
+                  ]}
+                >
+                  {c.subject || c.title}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      )}
+
       {/* Up Next Episode */}
       {nextEpisode && (
         <BujilaCard>
           <View style={styles.rowBetween}>
-            <BujilaPill label="UP NEXT EPISODE" tone="default" />
+            <BujilaPill
+              label={`UP NEXT • ${activeCourse?.subject?.toUpperCase() ?? "LESSON"}`}
+              tone="default"
+            />
             <Text style={styles.metaText}>
               {nextEpisode.estimatedMinutes} min
             </Text>
@@ -74,26 +113,36 @@ export default function HomeScreen() {
 
       {/* Subjects / Courses */}
       <View style={{ gap: 10 }}>
-        <Text style={styles.sectionLabel}>YOUR SUBJECTS</Text>
-        {allCourses.map((course) => (
-          <TouchableOpacity
-            key={course.id}
-            activeOpacity={0.85}
-            onPress={() => router.push("/(protected)/(tabs)/courses")}
-            style={styles.subjectBtn}
-          >
-            <View style={styles.subjectIcon}>
-              <Sparkles size={22} color={THEME.text} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.subjectTitle}>{course.title}</Text>
-              <Text style={styles.subjectSub} numberOfLines={1}>
-                {course.chapters.length} chapters • NCERT aligned
-              </Text>
-            </View>
-            <ChevronRight size={20} color={THEME.primary} />
-          </TouchableOpacity>
-        ))}
+        <Text style={styles.sectionLabel}>CHOOSE A SUBJECT</Text>
+        {allCourses.map((course) => {
+          const firstEp = course.chapters[0]?.episodes[0];
+          return (
+            <TouchableOpacity
+              key={course.id}
+              activeOpacity={0.85}
+              onPress={() => {
+                setSelectedCourseId(course.id);
+                if (firstEp) {
+                  router.push(`/(protected)/episode/${firstEp.id}`);
+                } else {
+                  router.push("/(protected)/(tabs)/courses");
+                }
+              }}
+              style={styles.subjectBtn}
+            >
+              <View style={styles.subjectIcon}>
+                <Sparkles size={22} color={THEME.text} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.subjectTitle}>{course.title}</Text>
+                <Text style={styles.subjectSub} numberOfLines={1}>
+                  {course.chapters.length} chapters • {course.board}
+                </Text>
+              </View>
+              <ChevronRight size={20} color={THEME.primary} />
+            </TouchableOpacity>
+          );
+        })}
       </View>
 
       {/* Today's Missions */}
@@ -160,6 +209,23 @@ const styles = StyleSheet.create({
   heroOwl: {
     width: 68,
     height: 68,
+  },
+  courseChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 2,
+    borderColor: THEME.track,
+    backgroundColor: THEME.card,
+  },
+  courseChipActive: {
+    backgroundColor: THEME.primary,
+    borderColor: THEME.primary,
+  },
+  courseChipText: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: THEME.text,
   },
   rowBetween: {
     flexDirection: "row",

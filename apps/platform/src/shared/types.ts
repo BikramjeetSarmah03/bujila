@@ -30,6 +30,8 @@ export interface CoursesResponse {
   courses: Array<{
     id: string;
     title: string;
+    subject?: string;
+    board?: string;
     description: string;
     chapters: Array<{
       id: string;

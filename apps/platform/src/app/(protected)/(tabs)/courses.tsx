@@ -2,6 +2,7 @@ import { useCourses } from "@/hooks/use-learner";
 import { THEME } from "@bujila/shared";
 import { useRouter } from "expo-router";
 import { Lock, Play, Star } from "lucide-react-native";
+import { useState } from "react";
 import {
   ScrollView,
   StyleSheet,
@@ -13,10 +14,47 @@ import {
 export default function CoursesScreen() {
   const router = useRouter();
   const { data } = useCourses();
+  const [selectedSubject, setSelectedSubject] = useState<string>("All");
+  const allCourses = data?.courses ?? [];
+  const subjects = [
+    "All",
+    ...Array.from(new Set(allCourses.map((c) => c.subject || c.title))),
+  ];
+  const visibleCourses =
+    selectedSubject === "All"
+      ? allCourses
+      : allCourses.filter((c) => (c.subject || c.title) === selectedSubject);
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      {(data?.courses ?? []).map((course) => (
+      {subjects.length > 1 && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 8 }}
+        >
+          {subjects.map((subj) => {
+            const active = selectedSubject === subj;
+            return (
+              <TouchableOpacity
+                key={subj}
+                onPress={() => setSelectedSubject(subj)}
+                style={[styles.filterChip, active && styles.filterChipActive]}
+              >
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    active && { color: "#FFFFFF" },
+                  ]}
+                >
+                  {subj}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      )}
+      {visibleCourses.map((course) => (
         <View key={course.id} style={styles.courseBlock}>
           <Text style={styles.courseTitle}>{course.title}</Text>
           <Text style={styles.courseDesc}>{course.description}</Text>
@@ -130,6 +168,23 @@ const styles = StyleSheet.create({
     gap: 16,
     backgroundColor: THEME.outerBg,
     flexGrow: 1,
+  },
+  filterChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 2,
+    borderColor: THEME.track,
+    backgroundColor: THEME.card,
+  },
+  filterChipActive: {
+    backgroundColor: THEME.primary,
+    borderColor: THEME.primary,
+  },
+  filterChipText: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: THEME.text,
   },
   courseBlock: { gap: 12 },
   courseTitle: { fontSize: 22, fontWeight: "900", color: THEME.text },
