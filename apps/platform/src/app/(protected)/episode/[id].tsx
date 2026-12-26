@@ -257,6 +257,9 @@ export default function EpisodePlayerScreen() {
         await Audio.setAudioModeAsync({
           allowsRecordingIOS: false,
           playsInSilentModeIOS: true,
+          staysActiveInBackground: false,
+          shouldDuckAndroid: true,
+          playThroughEarpieceAndroid: false,
         });
         const { sound } = await Audio.Sound.createAsync(
           { uri: playableUrl },
