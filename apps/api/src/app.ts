@@ -49,10 +49,34 @@ app.get("/media/*", async (c) => {
   if (!obj) {
     return c.json({ error: "Media not found" }, 404);
   }
+  const totalLength = obj.body.byteLength;
+  const rangeHeader = c.req.header("range");
+
+  if (rangeHeader) {
+    const match = /bytes=(\d+)-(\d*)/.exec(rangeHeader);
+    if (match) {
+      const start = Number(match[1]);
+      const end = match[2] ? Math.min(Number(match[2]), totalLength - 1) : totalLength - 1;
+      const chunk = obj.body.subarray(start, end + 1);
+      return new Response(new Uint8Array(chunk), {
+        status: 206,
+        headers: {
+          "Content-Type": obj.contentType,
+          "Content-Length": String(chunk.byteLength),
+          "Content-Range": `bytes ${start}-${end}/${totalLength}`,
+          "Accept-Ranges": "bytes",
+          "Cache-Control": "public, max-age=31536000, immutable",
+        },
+      });
+    }
+  }
+
   return new Response(new Uint8Array(obj.body), {
     status: 200,
     headers: {
       "Content-Type": obj.contentType,
+      "Content-Length": String(totalLength),
+      "Accept-Ranges": "bytes",
       "Cache-Control": "public, max-age=31536000, immutable",
     },
   });

@@ -59,6 +59,13 @@ interface EpisodeDetailResponse {
 
 type StageMode = "lesson" | "teach_pip" | "draw" | "quiz" | "complete";
 
+function resolvePlayableUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  return url
+    .replace(/^http:\/\/localhost:3000/, API_BASE)
+    .replace(/^http:\/\/127\.0\.0\.1:3000/, API_BASE);
+}
+
 export default function EpisodePlayerScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -121,13 +128,8 @@ export default function EpisodePlayerScreen() {
   const recordingRef = useRef<Audio.Recording | null>(null);
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
-
-  function resolvePlayableUrl(url: string | null | undefined): string | null {
-    if (!url) return null;
-    return url
-      .replace(/^http:\/\/localhost:3000/, API_BASE)
-      .replace(/^http:\/\/127\.0\.0\.1:3000/, API_BASE);
-  }
+  const speedRef = useRef(speed);
+  speedRef.current = speed;
   const [recordingFor, setRecordingFor] = useState<"doubt" | "pip" | null>(
     null,
   );
@@ -260,8 +262,10 @@ export default function EpisodePlayerScreen() {
           { uri: playableUrl },
           {
             shouldPlay: isPlayingRef.current,
-            rate: speed,
+            rate: speedRef.current,
             shouldCorrectPitch: true,
+            volume: 1.0,
+            isMuted: false,
           },
         );
         if (mounted) {
@@ -269,8 +273,8 @@ export default function EpisodePlayerScreen() {
         } else {
           await sound.unloadAsync().catch(() => {});
         }
-      } catch {
-        // Silent/mock audio fallback on simulator/web
+      } catch (err) {
+        console.warn("[Audio] Playback error for", playableUrl, err);
       }
     }
     loadAudio();
