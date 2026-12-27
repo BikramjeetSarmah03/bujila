@@ -39,6 +39,7 @@ export default function ProtectedLayout() {
     >
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="episode/[id]" options={{ title: "Episode" }} />
+      <Stack.Screen name="studio" options={{ title: "AI Study Studio" }} />
     </Stack>
   );
 }

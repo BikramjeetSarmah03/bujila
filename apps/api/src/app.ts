@@ -7,6 +7,7 @@ import { adminRoutes } from "./routes/admin.js";
 import { courseRoutes } from "./routes/courses.js";
 import { learnerRoutes } from "./routes/learner.js";
 import { playbackRoutes } from "./routes/playback.js";
+import { studioRoutes } from "./routes/studio.js";
 import { getMediaObject } from "./services/r2.js";
 
 export const app = new Hono();
@@ -86,6 +87,7 @@ app.get("/media/*", async (c) => {
 app.route("/api/learner", learnerRoutes);
 app.route("/api/courses", courseRoutes);
 app.route("/api/playback", playbackRoutes);
+app.route("/api/studio", studioRoutes);
 app.route("/api/admin", adminRoutes);
 
 app.notFound((c) => c.json({ error: "Not Found" }, 404));

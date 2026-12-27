@@ -10,6 +10,7 @@ import { zValidator } from "@hono/zod-validator";
 import { and, asc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
+import { generateGraphSpec } from "../services/cookbook-services.js";
 import { db } from "../db/index.js";
 import {
   dailyMissions,
@@ -613,7 +614,18 @@ async function buildAgentResponse(params: {
   const boardId = `ag-${Date.now()}`;
   const kind = parsed?.boardKind ?? "none";
 
-  if (kind === "fractionCircle") {
+  if (/\b(graph|chart|plot|bar chart|pie chart|line graph|scatter)\b/i.test(params.message)) {
+    const graphResult = await generateGraphSpec({
+      prompt: params.message,
+      language: params.language,
+      usageContext: {
+        feature: "agent.graph",
+        userId: params.userId,
+        details: params.message.slice(0, 60),
+      },
+    });
+    whiteboardBlocks.push(graphResult.whiteboardBlock);
+  } else if (kind === "fractionCircle") {
     whiteboardBlocks.push({
       id: `${boardId}-fc`,
       type: "fractionCircle",

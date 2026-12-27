@@ -27,6 +27,374 @@ function describeFractionSlice(
   return `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`;
 }
 
+const GRAPH_PALETTE = [
+  "#4F46E5",
+  "#F59E0B",
+  "#10B981",
+  "#EF4444",
+  "#0284C7",
+  "#EC4899",
+];
+
+function renderGraphBlock(
+  block: Extract<WhiteboardBlock, { type: "graph" }>,
+  progress: number,
+) {
+  const { chartType, title, xLabel, yLabel, labels, series } = block;
+
+  if (chartType === "pie") {
+    const values = series[0]?.values ?? [];
+    const total = values.reduce((acc, v) => acc + Math.max(0, v), 0) || 1;
+    const cx = 340;
+    const cy = 325;
+    const radius = 175;
+    let currentDeg = 0;
+
+    return (
+      <G key={block.id} opacity={progress}>
+        {title ? (
+          <SvgText
+            x={500}
+            y={54}
+            textAnchor="middle"
+            fontSize={28}
+            fontWeight="800"
+            fill="#1E293B"
+          >
+            {title}
+          </SvgText>
+        ) : null}
+        {values.map((val, idx) => {
+          const sliceDeg = (Math.max(0, val) / total) * 360;
+          const startDeg = currentDeg;
+          const endDeg =
+            idx === values.length - 1 ? 360 : currentDeg + sliceDeg;
+          currentDeg = endDeg;
+          const fill = GRAPH_PALETTE[idx % GRAPH_PALETTE.length];
+          const pct = Math.round((Math.max(0, val) / total) * 100);
+          return (
+            <G key={`${block.id}-pie-${idx}`}>
+              <Path
+                d={describeFractionSlice(cx, cy, radius, startDeg, endDeg)}
+                fill={fill}
+                stroke="#FFFDF8"
+                strokeWidth={4}
+              />
+              <Rect
+                x={575}
+                y={155 + idx * 46}
+                width={24}
+                height={24}
+                rx={6}
+                fill={fill}
+              />
+              <SvgText
+                x={612}
+                y={175 + idx * 46}
+                fontSize={22}
+                fontWeight="700"
+                fill="#1E293B"
+              >
+                {`${String(labels[idx] ?? idx + 1)} (${pct}%)`}
+              </SvgText>
+            </G>
+          );
+        })}
+      </G>
+    );
+  }
+
+  const plotLeft = 125;
+  const plotRight = 935;
+  const plotTop = 125;
+  const plotBottom = 485;
+  const plotW = plotRight - plotLeft;
+  const plotH = plotBottom - plotTop;
+
+  const allValues =
+    chartType === "stacked_bar"
+      ? labels.map((_, idx) =>
+          series.reduce((sum, s) => sum + Math.max(0, s.values[idx] ?? 0), 0),
+        )
+      : series.flatMap((s) => s.values);
+  const rawMax = Math.max(...allValues, 1);
+  const rawMin = chartType === "stacked_bar" ? 0 : Math.min(...allValues, 0);
+  const range = rawMax - rawMin || 1;
+  const toY = (v: number) => plotBottom - ((v - rawMin) / range) * (plotH - 20);
+  const zeroY = toY(Math.max(0, rawMin));
+
+  const gridTicks = [0, 0.25, 0.5, 0.75, 1];
+  const n = Math.max(labels.length, 1);
+
+  return (
+    <G key={block.id} opacity={progress}>
+      {title ? (
+        <SvgText
+          x={500}
+          y={48}
+          textAnchor="middle"
+          fontSize={28}
+          fontWeight="800"
+          fill="#1E293B"
+        >
+          {title}
+        </SvgText>
+      ) : null}
+
+      {/* Legend */}
+      <G>
+        {series.slice(0, 4).map((s, sIdx) => {
+          const lx = 140 + sIdx * 210;
+          const color = s.color ?? GRAPH_PALETTE[sIdx % GRAPH_PALETTE.length];
+          return (
+            <G key={`${block.id}-leg-${sIdx}`}>
+              <Rect x={lx} y={70} width={20} height={20} rx={5} fill={color} />
+              <SvgText
+                x={lx + 28}
+                y={87}
+                fontSize={19}
+                fontWeight="700"
+                fill="#334155"
+              >
+                {s.name.slice(0, 18)}
+              </SvgText>
+            </G>
+          );
+        })}
+      </G>
+
+      {/* Plot Backdrop */}
+      <Rect
+        x={plotLeft}
+        y={plotTop}
+        width={plotW}
+        height={plotH}
+        rx={12}
+        fill="#F8FAFC"
+      />
+
+      {/* Gridlines + Y ticks */}
+      {gridTicks.map((t, idx) => {
+        const val = rawMin + t * range;
+        const gy = toY(val);
+        return (
+          <G key={`${block.id}-grid-${idx}`}>
+            <Line
+              x1={plotLeft}
+              y1={gy}
+              x2={plotRight}
+              y2={gy}
+              stroke="#E2E8F0"
+              strokeWidth={2}
+              strokeDasharray="6 6"
+            />
+            <SvgText
+              x={plotLeft - 12}
+              y={gy + 6}
+              textAnchor="end"
+              fontSize={18}
+              fontWeight="600"
+              fill="#64748B"
+            >
+              {Number.isInteger(val) ? String(val) : val.toFixed(1)}
+            </SvgText>
+          </G>
+        );
+      })}
+
+      {/* Axes */}
+      <Line
+        x1={plotLeft}
+        y1={plotTop}
+        x2={plotLeft}
+        y2={plotBottom}
+        stroke="#475569"
+        strokeWidth={3}
+      />
+      <Line
+        x1={plotLeft}
+        y1={plotBottom}
+        x2={plotRight}
+        y2={plotBottom}
+        stroke="#475569"
+        strokeWidth={3}
+      />
+
+      {/* Bar & Stacked Bar */}
+      {(chartType === "bar" || chartType === "stacked_bar") &&
+        labels.map((_, idx) => {
+          const groupW = plotW / n;
+          const groupX = plotLeft + idx * groupW;
+          if (chartType === "stacked_bar") {
+            const barW = Math.min(64, groupW * 0.58);
+            const barX = groupX + (groupW - barW) / 2;
+            let acc = 0;
+            return series.map((s, sIdx) => {
+              const val = Math.max(0, s.values[idx] ?? 0);
+              const topY = toY(acc + val);
+              const botY = toY(acc);
+              acc += val;
+              const color =
+                s.color ?? GRAPH_PALETTE[sIdx % GRAPH_PALETTE.length];
+              return (
+                <Rect
+                  key={`${block.id}-sb-${idx}-${sIdx}`}
+                  x={barX}
+                  y={topY}
+                  width={barW}
+                  height={Math.max(2, (botY - topY) * progress)}
+                  rx={4}
+                  fill={color}
+                />
+              );
+            });
+          }
+
+          const sCount = series.length;
+          const barW = Math.min(48, (groupW * 0.72) / sCount);
+          const startX = groupX + (groupW - barW * sCount) / 2;
+          return series.map((s, sIdx) => {
+            const val = s.values[idx] ?? 0;
+            const valY = toY(val);
+            const topY = Math.min(valY, zeroY);
+            const barH = Math.max(3, Math.abs(zeroY - valY) * progress);
+            const barX = startX + sIdx * barW;
+            const actualW = Math.max(8, barW - 4);
+            const color = s.color ?? GRAPH_PALETTE[sIdx % GRAPH_PALETTE.length];
+            return (
+              <G key={`${block.id}-b-${idx}-${sIdx}`}>
+                <Rect
+                  x={barX}
+                  y={topY}
+                  width={actualW}
+                  height={barH}
+                  rx={8}
+                  fill={color}
+                />
+                {progress > 0.7 ? (
+                  <SvgText
+                    x={barX + actualW / 2}
+                    y={Math.max(plotTop + 18, topY - 8)}
+                    textAnchor="middle"
+                    fontSize={16}
+                    fontWeight="800"
+                    fill="#1E293B"
+                  >
+                    {Number.isInteger(val) ? String(val) : val.toFixed(1)}
+                  </SvgText>
+                ) : null}
+              </G>
+            );
+          });
+        })}
+
+      {/* Line, Area & Scatter */}
+      {(chartType === "line" ||
+        chartType === "area" ||
+        chartType === "scatter") &&
+        series.map((s, sIdx) => {
+          const color = s.color ?? GRAPH_PALETTE[sIdx % GRAPH_PALETTE.length];
+          const pts = labels.map((_, idx) => {
+            const px =
+              n === 1
+                ? plotLeft + plotW / 2
+                : plotLeft + (idx / (n - 1)) * (plotW - 40) + 20;
+            const py = toY(s.values[idx] ?? 0);
+            return { px, py };
+          });
+          const linePath = pts
+            .map((p, i) => `${i === 0 ? "M" : "L"} ${p.px} ${p.py}`)
+            .join(" ");
+          const areaPath =
+            pts.length > 0
+              ? `${linePath} L ${pts[pts.length - 1].px} ${zeroY} L ${pts[0].px} ${zeroY} Z`
+              : "";
+
+          return (
+            <G key={`${block.id}-ls-${sIdx}`}>
+              {chartType === "area" && areaPath ? (
+                <Path d={areaPath} fill={color} opacity={0.22} />
+              ) : null}
+              {chartType !== "scatter" && linePath ? (
+                <Path
+                  d={linePath}
+                  fill="none"
+                  stroke={color}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              ) : null}
+              {pts.map((p, idx) => (
+                <Circle
+                  key={`${block.id}-pt-${sIdx}-${idx}`}
+                  cx={p.px}
+                  cy={p.py}
+                  r={chartType === "scatter" ? 10 : 7}
+                  fill={color}
+                  stroke="#FFFFFF"
+                  strokeWidth={2}
+                />
+              ))}
+            </G>
+          );
+        })}
+
+      {/* X-axis category labels */}
+      {labels.map((lbl, idx) => {
+        const lx =
+          chartType === "line" ||
+          chartType === "area" ||
+          chartType === "scatter"
+            ? n === 1
+              ? plotLeft + plotW / 2
+              : plotLeft + (idx / (n - 1)) * (plotW - 40) + 20
+            : plotLeft + (idx + 0.5) * (plotW / n);
+        return (
+          <SvgText
+            key={`${block.id}-xl-${idx}`}
+            x={lx}
+            y={plotBottom + 32}
+            textAnchor="middle"
+            fontSize={18}
+            fontWeight="700"
+            fill="#334155"
+          >
+            {String(lbl).slice(0, 11)}
+          </SvgText>
+        );
+      })}
+
+      {/* Axis Titles */}
+      {xLabel ? (
+        <SvgText
+          x={(plotLeft + plotRight) / 2}
+          y={570}
+          textAnchor="middle"
+          fontSize={20}
+          fontWeight="700"
+          fill="#475569"
+        >
+          {xLabel}
+        </SvgText>
+      ) : null}
+      {yLabel ? (
+        <SvgText
+          x={28}
+          y={plotTop + plotH / 2}
+          textAnchor="middle"
+          fontSize={20}
+          fontWeight="700"
+          fill="#475569"
+          transform={`rotate(-90 28 ${plotTop + plotH / 2})`}
+        >
+          {yLabel}
+        </SvgText>
+      ) : null}
+    </G>
+  );
+}
+
 interface Props {
   blocks: WhiteboardBlock[];
   currentMs: number;
@@ -403,6 +771,8 @@ export const WhiteboardCanvas: React.FC<Props> = ({
                   })}
                 </G>
               );
+            case "graph":
+              return renderGraphBlock(block, progress);
           }
         })}
       </Svg>

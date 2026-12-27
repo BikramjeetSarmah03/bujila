@@ -113,6 +113,25 @@ export const FractionStripsBlockSchema = WhiteboardBlockBase.extend({
   denominators: z.array(z.number().int().min(1)),
 });
 
+export const GraphSeriesSchema = z.object({
+  name: z.string(),
+  values: z.array(z.number().finite()).min(1),
+  color: z
+    .string()
+    .regex(/^(?:#[0-9a-fA-F]{6}|[a-zA-Z]{1,25})$/)
+    .optional(),
+});
+
+export const GraphBlockSchema = WhiteboardBlockBase.extend({
+  type: z.literal("graph"),
+  chartType: z.enum(["bar", "line", "scatter", "pie", "stacked_bar", "area"]),
+  title: z.string().default(""),
+  xLabel: z.string().default(""),
+  yLabel: z.string().default(""),
+  labels: z.array(z.union([z.string(), z.number().finite()])).min(1),
+  series: z.array(GraphSeriesSchema).min(1),
+});
+
 export const WhiteboardBlockSchema = z.discriminatedUnion("type", [
   TitleBlockSchema,
   TextBlockSchema,
@@ -125,6 +144,7 @@ export const WhiteboardBlockSchema = z.discriminatedUnion("type", [
   StrokeOrderBlockSchema,
   FractionCircleBlockSchema,
   FractionStripsBlockSchema,
+  GraphBlockSchema,
 ]);
 
 export type WhiteboardBlock = z.infer<typeof WhiteboardBlockSchema>;
