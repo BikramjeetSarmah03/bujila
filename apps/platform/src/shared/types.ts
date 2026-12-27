@@ -24,6 +24,17 @@ export interface LearnerMeResponse {
     xpReward: number;
     completed: boolean;
   }>;
+  dailyBonus?: {
+    claimed: boolean;
+    eligible: boolean;
+    xpReward: number;
+  };
+  badges?: Array<{
+    code: string;
+    name: string;
+    earned: boolean;
+    progressLabel: string;
+  }>;
 }
 
 export interface CoursesResponse {

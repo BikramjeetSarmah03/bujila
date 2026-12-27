@@ -1,15 +1,21 @@
 import { BujilaCard, BujilaPill, ChunkyButton } from "@/components/ui";
-import { useCourses, useLearnerMe } from "@/hooks/use-learner";
+import {
+  useClaimDailyBonus,
+  useCourses,
+  useLearnerMe,
+} from "@/hooks/use-learner";
 import { THEME } from "@bujila/shared";
 import { useRouter } from "expo-router";
 import {
   CheckCircle2,
   ChevronRight,
+  Gift,
   Play,
   Sparkles,
 } from "lucide-react-native";
 import { useState } from "react";
 import {
+  ActivityIndicator,
   Image,
   ScrollView,
   StyleSheet,
@@ -22,10 +28,53 @@ export default function HomeScreen() {
   const router = useRouter();
   const meQuery = useLearnerMe();
   const coursesQuery = useCourses();
+  const claimBonusMutation = useClaimDailyBonus();
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
+
+  if (meQuery.isLoading || coursesQuery.isLoading) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: THEME.outerBg,
+        }}
+      >
+        <ActivityIndicator size="large" color={THEME.primary} />
+      </View>
+    );
+  }
+
+  if (meQuery.isError || coursesQuery.isError) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 24,
+          gap: 12,
+          backgroundColor: THEME.outerBg,
+        }}
+      >
+        <Text style={{ fontWeight: "800", fontSize: 16, color: THEME.text }}>
+          Unable to load your dashboard
+        </Text>
+        <ChunkyButton
+          title="Retry"
+          onPress={() => {
+            void meQuery.refetch();
+            void coursesQuery.refetch();
+          }}
+        />
+      </View>
+    );
+  }
 
   const profile = meQuery.data?.profile;
   const missions = meQuery.data?.missions ?? [];
+  const dailyBonus = meQuery.data?.dailyBonus;
   const allCourses = coursesQuery.data?.courses ?? [];
   const activeCourse =
     allCourses.find((c) => c.id === selectedCourseId) ?? allCourses[0];
@@ -102,7 +151,11 @@ export default function HomeScreen() {
           <Text style={styles.epTitle}>{nextEpisode.title}</Text>
           <Text style={styles.epSummary}>{nextEpisode.summary}</Text>
           <ChunkyButton
-            title="Start Lesson"
+            title={
+              nextEpisode.progress?.status === "in_progress"
+                ? "Resume Lesson"
+                : "Start Lesson"
+            }
             icon={<Play size={16} color="#FFFFFF" fill="#FFFFFF" />}
             onPress={() =>
               router.push(`/(protected)/episode/${nextEpisode.id}`)
@@ -115,7 +168,14 @@ export default function HomeScreen() {
       <View style={{ gap: 10 }}>
         <Text style={styles.sectionLabel}>CHOOSE A SUBJECT</Text>
         {allCourses.map((course) => {
-          const firstEp = course.chapters[0]?.episodes[0];
+          const allEps = course.chapters.flatMap((ch) => ch.episodes);
+          const doneEps = allEps.filter(
+            (e) => e.progress?.status === "completed",
+          ).length;
+          const firstEp =
+            allEps.find(
+              (e) => e.unlocked && e.progress?.status !== "completed",
+            ) ?? allEps[0];
           return (
             <TouchableOpacity
               key={course.id}
@@ -136,7 +196,7 @@ export default function HomeScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.subjectTitle}>{course.title}</Text>
                 <Text style={styles.subjectSub} numberOfLines={1}>
-                  {course.chapters.length} chapters • {course.board}
+                  {doneEps}/{allEps.length} lessons completed • {course.board}
                 </Text>
               </View>
               <ChevronRight size={20} color={THEME.primary} />
@@ -145,27 +205,98 @@ export default function HomeScreen() {
         })}
       </View>
 
-      {/* Today's Missions */}
+      {/* Daily Quests */}
       <BujilaCard>
-        <Text style={styles.sectionLabel}>TODAY'S MISSIONS</Text>
-        {missions.map((m) => (
-          <View key={m.id} style={styles.missionRow}>
-            <CheckCircle2
-              size={18}
-              color={m.completed ? THEME.successEdge : THEME.track}
-            />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.missionTitle}>{m.title}</Text>
-              <Text style={styles.missionSub}>
-                {m.currentCount}/{m.targetCount} • +{m.xpReward} XP
-              </Text>
+        <View style={styles.rowBetween}>
+          <Text style={styles.sectionLabel}>DAILY QUESTS</Text>
+          <BujilaPill
+            label={dailyBonus?.claimed ? "Claimed +30 XP" : "+30 XP Bonus"}
+            tone={dailyBonus?.claimed ? "success" : "default"}
+          />
+        </View>
+        {missions.map((m) => {
+          const pct = Math.min(
+            100,
+            Math.round((m.currentCount / Math.max(1, m.targetCount)) * 100),
+          );
+          return (
+            <View key={m.id} style={styles.questBlock}>
+              <View style={styles.missionRow}>
+                <CheckCircle2
+                  size={18}
+                  color={m.completed ? THEME.successEdge : THEME.track}
+                />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.missionTitle}>{m.title}</Text>
+                  <Text style={styles.missionSub}>
+                    {m.currentCount}/{m.targetCount} • +{m.xpReward} XP
+                  </Text>
+                </View>
+                <BujilaPill
+                  label={m.completed ? "Done" : "Active"}
+                  tone={m.completed ? "success" : "default"}
+                />
+              </View>
+              <View style={styles.questTrack}>
+                <View
+                  style={[
+                    styles.questFill,
+                    {
+                      width: `${pct}%`,
+                      backgroundColor: m.completed
+                        ? THEME.successEdge
+                        : THEME.primary,
+                    },
+                  ]}
+                />
+              </View>
             </View>
-            <BujilaPill
-              label={m.completed ? "Done" : "Active"}
-              tone={m.completed ? "success" : "default"}
-            />
-          </View>
-        ))}
+          );
+        })}
+
+        <TouchableOpacity
+          disabled={!dailyBonus?.eligible || claimBonusMutation.isPending}
+          onPress={() => claimBonusMutation.mutate()}
+          style={[
+            styles.claimBtn,
+            dailyBonus?.claimed
+              ? styles.claimBtnDone
+              : dailyBonus?.eligible
+                ? styles.claimBtnReady
+                : styles.claimBtnLocked,
+          ]}
+        >
+          <Gift
+            size={16}
+            color={
+              dailyBonus?.eligible
+                ? "#FFFFFF"
+                : dailyBonus?.claimed
+                  ? THEME.successEdge
+                  : THEME.muted
+            }
+          />
+          <Text
+            style={[
+              styles.claimText,
+              {
+                color: dailyBonus?.eligible
+                  ? "#FFFFFF"
+                  : dailyBonus?.claimed
+                    ? THEME.successEdge
+                    : THEME.muted,
+              },
+            ]}
+          >
+            {dailyBonus?.claimed
+              ? "Daily +30 XP Claimed!"
+              : claimBonusMutation.isPending
+                ? "Claiming..."
+                : dailyBonus?.eligible
+                  ? "Claim +30 XP Reward"
+                  : "Complete all quests to unlock +30 XP"}
+          </Text>
+        </TouchableOpacity>
       </BujilaCard>
     </ScrollView>
   );
@@ -302,4 +433,38 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: THEME.muted,
   },
+  questBlock: { gap: 6 },
+  questTrack: {
+    height: 8,
+    borderRadius: 999,
+    backgroundColor: THEME.track,
+    overflow: "hidden",
+  },
+  questFill: {
+    height: "100%",
+    borderRadius: 999,
+  },
+  claimBtn: {
+    marginTop: 6,
+    borderRadius: 16,
+    borderWidth: 2,
+    paddingVertical: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  claimBtnReady: {
+    backgroundColor: THEME.primary,
+    borderColor: THEME.primaryEdge,
+  },
+  claimBtnDone: {
+    backgroundColor: "#DCFCE7",
+    borderColor: THEME.successEdge,
+  },
+  claimBtnLocked: {
+    backgroundColor: THEME.card,
+    borderColor: THEME.track,
+  },
+  claimText: { fontSize: 13, fontWeight: "800" },
 });
