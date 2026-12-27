@@ -259,7 +259,7 @@ export async function parseDocumentWithSarvamVision(params: {
             model: "sarvam-105b",
           });
           return {
-            extractedSummary: data.text.slice(0, 300),
+            extractedSummary: data.text,
             stepByStepHints: hintReply
               ? hintReply.split("\n").filter(Boolean)
               : [

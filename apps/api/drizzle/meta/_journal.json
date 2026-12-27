@@ -8,6 +8,13 @@
       "when": 1798186056068,
       "tag": "0000_silly_blonde_phantom",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798390571714,
+      "tag": "0001_demonic_loners",
+      "breakpoints": true
     }
   ]
 }

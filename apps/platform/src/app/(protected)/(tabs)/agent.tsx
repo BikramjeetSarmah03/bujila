@@ -11,6 +11,7 @@ import {
   type WhiteboardBlock,
 } from "@bujila/shared";
 import { Audio, InterruptionModeAndroid } from "expo-av";
+import { Link } from "expo-router";
 import { Mic, Send, Square, Volume2 } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -165,10 +166,7 @@ export default function AgentScreen() {
     };
     const streamMsgId = `g-${Date.now() + 1}`;
     const nextHistory = [...messages, userMsg];
-    setMessages([
-      ...nextHistory,
-      { id: streamMsgId, role: "guru", text: "" },
-    ]);
+    setMessages([...nextHistory, { id: streamMsgId, role: "guru", text: "" }]);
     setAgentState("thinking");
 
     try {
@@ -386,6 +384,28 @@ export default function AgentScreen() {
       style={styles.root}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
+      <Link
+        href="/(protected)/scanner"
+        style={{
+          color: THEME.primary,
+          fontWeight: "900",
+          paddingHorizontal: 16,
+          paddingTop: 8,
+        }}
+      >
+        📷 Scan homework / solve a doubt
+      </Link>
+      <Link
+        href="/(protected)/studio"
+        style={{
+          color: THEME.primary,
+          fontWeight: "900",
+          paddingHorizontal: 16,
+          paddingTop: 8,
+        }}
+      >
+        Ask a regional doubt
+      </Link>
       {/* Language Selector */}
       <ScrollView
         horizontal

@@ -367,3 +367,63 @@ export const stepTranslations = pgTable(
     uniqueIndex("step_translations_step_lang_idx").on(t.stepId, t.language),
   ],
 );
+
+export const studyDocuments = pgTable("study_documents", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  learnerUserId: text("learner_user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  filename: text("filename").notNull(),
+  mimeType: text("mime_type").notNull(),
+  sourceUrl: text("source_url").notNull(),
+  pageCount: integer("page_count").notNull().default(0),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const studyDocumentPages = pgTable(
+  "study_document_pages",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    documentId: uuid("document_id")
+      .notNull()
+      .references(() => studyDocuments.id, { onDelete: "cascade" }),
+    pageNumber: integer("page_number").notNull(),
+    extractedText: text("extracted_text").notNull().default(""),
+    explanationCache: jsonb("explanation_cache")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("study_document_pages_doc_page_idx").on(
+      t.documentId,
+      t.pageNumber,
+    ),
+  ],
+);
+
+export const studyPresentations = pgTable("study_presentations", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  topic: text("topic").notNull(),
+  languageCode: text("language_code").notNull().default("en-IN"),
+  slideCount: integer("slide_count").notNull().default(5),
+  slidesJson: jsonb("slides_json")
+    .$type<
+      Array<{
+        index: number;
+        title: string;
+        bullets: string[];
+        speakerNotes: string;
+        visualHint?: string;
+        accentColor: string;
+        audioUrl?: string | null;
+      }>
+    >()
+    .notNull()
+    .default([]),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});

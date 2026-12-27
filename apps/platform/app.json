@@ -13,7 +13,17 @@
       "backgroundColor": "#112A20"
     },
     "platforms": ["ios", "android", "web"],
-    "plugins": ["expo-router", "expo-secure-store"],
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Bujila to choose a textbook or homework photo.",
+          "cameraPermission": "Allow Bujila to photograph a textbook or homework page."
+        }
+      ]
+    ],
     "experiments": {
       "tsconfigPaths": true
     },
