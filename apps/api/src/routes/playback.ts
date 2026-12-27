@@ -4,6 +4,7 @@ import {
   QuizSubmissionSchema,
   RaiseHandRequestSchema,
   TeachPipRequestSchema,
+  type WhiteboardBlock,
 } from "@bujila/shared";
 import { zValidator } from "@hono/zod-validator";
 import { and, asc, eq } from "drizzle-orm";
@@ -28,11 +29,19 @@ import {
   evaluateLearnerDrawing,
   evaluateTeachPip,
 } from "../services/agents.js";
+import { putMediaObject } from "../services/r2.js";
 import {
   dictateLongExplanation,
   parseDocumentWithSarvamVision,
+  transliterateToRoman,
 } from "../services/sarvam-adapters.js";
-import { transcribeSpeech } from "../services/sarvam.js";
+import {
+  generateChatCompletion,
+  isAgeSafeText,
+  streamChatCompletion,
+  synthesizeSpeech,
+  transcribeSpeech,
+} from "../services/sarvam.js";
 
 export const playbackRoutes = new Hono<AppEnv>();
 
@@ -443,6 +452,9 @@ playbackRoutes.post(
     }
 
     await advanceMission(authUser.id, "complete_episode");
+    if (correctCount >= 2) {
+      await advanceMission(authUser.id, "combo_2x");
+    }
 
     return c.json({
       quizScore,
@@ -525,4 +537,479 @@ playbackRoutes.post("/dictate", async (c) => {
   });
 
   return c.json(result);
+});
+
+async function buildAgentResponse(params: {
+  message: string;
+  language: string;
+  history: Array<{ role: "user" | "guru"; text: string }>;
+  userId: string;
+}) {
+  if (!isAgeSafeText(params.message)) {
+    return {
+      replyText:
+        "I can only help with school learning, science, maths, and languages. Let's explore a fun topic!",
+      romanizedText: null as string | null,
+      audioUrl: null as string | null,
+      language: params.language,
+    };
+  }
+
+  const historyLines = params.history
+    .slice(-6)
+    .map((m) => `${m.role === "user" ? "Student" : "Bujila"}: ${m.text}`)
+    .join("\n");
+
+  const systemPrompt = [
+    "You are Bujila, a warm, cheerful AI tutor for students.",
+    `Respond in language ${params.language}.`,
+    'Output ONLY valid JSON (no markdown fences) with keys: replyText (2-3 short spoken sentences), boardKind ("fractionCircle" | "fractionStrips" | "kanaRow" | "beaker" | "molecule_grid" | "formula" | "none"), formulaText (short optional equation/concept), label (short diagram label), parts (number 1-8 for fractionCircle), shaded (number 0-8 for fractionCircle), kanaItems (array of 1-5 kana strings if Japanese).',
+  ].join(" ");
+
+  const userPrompt = historyLines
+    ? `Recent chat:\n${historyLines}\n\nStudent: ${params.message}`
+    : `Student: ${params.message}`;
+
+  const llmRaw = await generateChatCompletion({
+    systemPrompt,
+    userPrompt,
+    temperature: 0.35,
+    maxTokens: 900,
+    usageContext: {
+      feature: "agent.chat",
+      userId: params.userId,
+      details: `${params.language}: ${params.message.slice(0, 60)}`,
+    },
+  });
+
+  let parsed: {
+    replyText?: string;
+    boardKind?: string;
+    formulaText?: string;
+    label?: string;
+    parts?: number;
+    shaded?: number;
+    kanaItems?: string[];
+  } | null = null;
+
+  if (llmRaw) {
+    try {
+      const cleaned = llmRaw
+        .replace(/^```json\s*/i, "")
+        .replace(/^```\s*/i, "")
+        .replace(/```$/i, "")
+        .trim();
+      parsed = JSON.parse(cleaned);
+    } catch {
+      parsed = { replyText: llmRaw };
+    }
+  }
+
+  const replyText =
+    parsed?.replyText?.trim() ||
+    `Great question about "${params.message}"! Let's break it down with a simple everyday example.`;
+
+  const whiteboardBlocks: WhiteboardBlock[] = [];
+  const boardId = `ag-${Date.now()}`;
+  const kind = parsed?.boardKind ?? "none";
+
+  if (kind === "fractionCircle") {
+    whiteboardBlocks.push({
+      id: `${boardId}-fc`,
+      type: "fractionCircle",
+      cx: 500,
+      cy: 300,
+      radius: 150,
+      parts: Math.max(1, Math.min(8, parsed?.parts ?? 4)),
+      shaded: Math.max(0, Math.min(8, parsed?.shaded ?? 1)),
+      unequal: false,
+      label: parsed?.label ?? "Fraction Model",
+      appearAtMs: 0,
+      durationMs: 600,
+      color: "#D97706",
+    });
+  } else if (kind === "fractionStrips") {
+    whiteboardBlocks.push({
+      id: `${boardId}-fs`,
+      type: "fractionStrips",
+      denominators: [1, 2, 4],
+      appearAtMs: 0,
+      durationMs: 600,
+      color: "#4F46E5",
+    });
+  } else if (kind === "kanaRow" && parsed?.kanaItems?.length) {
+    whiteboardBlocks.push({
+      id: `${boardId}-kr`,
+      type: "kanaRow",
+      items: parsed.kanaItems.slice(0, 5),
+      appearAtMs: 0,
+      durationMs: 600,
+      color: "#E11D48",
+    });
+  } else if (kind === "beaker" || kind === "molecule_grid") {
+    whiteboardBlocks.push({
+      id: `${boardId}-diag`,
+      type: "diagram",
+      shape: kind,
+      x: 340,
+      y: 160,
+      width: 320,
+      height: 240,
+      label: parsed?.label ?? params.message.slice(0, 32),
+      appearAtMs: 0,
+      durationMs: 600,
+      color: "#0284C7",
+    });
+  } else if (kind === "formula" || parsed?.formulaText) {
+    whiteboardBlocks.push({
+      id: `${boardId}-form`,
+      type: "formula",
+      x: 120,
+      y: 200,
+      text: parsed?.formulaText ?? parsed?.label ?? params.message.slice(0, 42),
+      boxColor: "#FEF3C7",
+      appearAtMs: 0,
+      durationMs: 600,
+      color: "#92400E",
+    });
+  } else if (/rainbow|light|prism|color/i.test(params.message)) {
+    whiteboardBlocks.push(
+      {
+        id: `${boardId}-rb-title`,
+        type: "title",
+        x: 90,
+        y: 90,
+        text: "Sunlight → 7 Rainbow Colors",
+        fontSize: 34,
+        appearAtMs: 0,
+        durationMs: 500,
+        color: "#4F46E5",
+      },
+      {
+        id: `${boardId}-rb-form`,
+        type: "formula",
+        x: 110,
+        y: 210,
+        text: "V • I • B • G • Y • O • R (Prism Refraction)",
+        boxColor: "#FEF3C7",
+        appearAtMs: 0,
+        durationMs: 500,
+        color: "#B45309",
+      },
+    );
+  }
+
+  const [romanizedText, tts] = await Promise.all([
+    transliterateToRoman({
+      text: replyText,
+      sourceLanguage: params.language,
+      usageContext: {
+        feature: "agent.transliterate",
+        userId: params.userId,
+        details: params.language,
+      },
+    }),
+    synthesizeSpeech({
+      text: replyText,
+      language: params.language,
+      speaker: "guru",
+      usageContext: {
+        feature: "agent.tts",
+        userId: params.userId,
+        details: params.language,
+      },
+    }),
+  ]);
+
+  const key = `agent/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${tts.extension}`;
+  const stored = await putMediaObject(key, tts.audioBuffer, tts.contentType);
+
+  return {
+    replyText,
+    romanizedText,
+    whiteboardBlocks,
+    audioUrl: stored.url,
+    language: params.language,
+  };
+}
+
+/**
+ * POST /api/playback/agent-turn
+ * Interactive text turn with Bujila Voice Agent (Sarvam 105B + Bulbul v3).
+ */
+playbackRoutes.post(
+  "/agent-turn",
+  zValidator(
+    "json",
+    z.object({
+      message: z.string().min(1).max(1000),
+      language: z.string().default("en-IN"),
+      history: z
+        .array(
+          z.object({
+            role: z.enum(["user", "guru"]),
+            text: z.string(),
+          }),
+        )
+        .default([]),
+    }),
+  ),
+  async (c) => {
+    const authUser = c.get("user");
+    const input = c.req.valid("json");
+    const res = await buildAgentResponse({
+      ...input,
+      userId: authUser.id,
+    });
+    await advanceMission(authUser.id, "ask_doubt");
+    return c.json(res);
+  },
+);
+
+/**
+ * POST /api/playback/agent-stream
+ * HTTP streaming (NDJSON) turn with Bujila Voice Agent: streams Sarvam 105B tokens,
+ * then sends mini-whiteboard blocks, Romanized text, and Bulbul v3 audio URL.
+ */
+playbackRoutes.post(
+  "/agent-stream",
+  zValidator(
+    "json",
+    z.object({
+      message: z.string().min(1).max(1000),
+      language: z.string().default("en-IN"),
+      history: z
+        .array(
+          z.object({
+            role: z.enum(["user", "guru"]),
+            text: z.string(),
+          }),
+        )
+        .default([]),
+    }),
+  ),
+  async (c) => {
+    const authUser = c.get("user");
+    const input = c.req.valid("json");
+    const encoder = new TextEncoder();
+
+    const stream = new ReadableStream({
+      async start(controller) {
+        const send = (obj: unknown) => {
+          controller.enqueue(encoder.encode(`${JSON.stringify(obj)}\n`));
+        };
+
+        try {
+          if (!isAgeSafeText(input.message)) {
+            send({
+              type: "done",
+              replyText:
+                "I can only help with school learning, science, maths, and languages.",
+              romanizedText: null,
+              whiteboardBlocks: [],
+              audioUrl: null,
+              language: input.language,
+            });
+            controller.close();
+            return;
+          }
+
+          const historyLines = input.history
+            .slice(-6)
+            .map(
+              (m) => `${m.role === "user" ? "Student" : "Bujila"}: ${m.text}`,
+            )
+            .join("\n");
+
+          const systemPrompt = [
+            "You are Bujila, a warm, cheerful AI tutor for students.",
+            `Respond naturally in language ${input.language}.`,
+            "Keep your answer clear, friendly, and under 3 short sentences so it sounds great spoken aloud.",
+          ].join(" ");
+
+          const userPrompt = historyLines
+            ? `Recent chat:\n${historyLines}\n\nStudent: ${input.message}`
+            : `Student: ${input.message}`;
+
+          const streamed = await streamChatCompletion({
+            systemPrompt,
+            userPrompt,
+            temperature: 0.35,
+            maxTokens: 900,
+            usageContext: {
+              feature: "agent.stream",
+              userId: authUser.id,
+              details: `${input.language}: ${input.message.slice(0, 60)}`,
+            },
+            onToken: (delta) => {
+              send({ type: "delta", text: delta });
+            },
+          });
+
+          const replyText =
+            streamed ||
+            `Great question about "${input.message}"! Let's break it down with a simple everyday example.`;
+
+          const whiteboardBlocks: WhiteboardBlock[] = [];
+          const boardId = `ag-${Date.now()}`;
+          if (/rainbow|light|prism|color/i.test(input.message)) {
+            whiteboardBlocks.push(
+              {
+                id: `${boardId}-rb-title`,
+                type: "title",
+                x: 90,
+                y: 90,
+                text: "Sunlight → 7 Rainbow Colors",
+                fontSize: 34,
+                appearAtMs: 0,
+                durationMs: 500,
+                color: "#4F46E5",
+              },
+              {
+                id: `${boardId}-rb-form`,
+                type: "formula",
+                x: 110,
+                y: 210,
+                text: "V • I • B • G • Y • O • R (Prism Refraction)",
+                boxColor: "#FEF3C7",
+                appearAtMs: 0,
+                durationMs: 500,
+                color: "#B45309",
+              },
+            );
+          } else if (/fraction|1\/2|1\/4|half|quarter/i.test(input.message)) {
+            whiteboardBlocks.push({
+              id: `${boardId}-fs`,
+              type: "fractionStrips",
+              denominators: [1, 2, 4],
+              appearAtMs: 0,
+              durationMs: 500,
+              color: "#4F46E5",
+            });
+          } else if (/gravity|force|formula|density/i.test(input.message)) {
+            whiteboardBlocks.push({
+              id: `${boardId}-form`,
+              type: "formula",
+              x: 110,
+              y: 200,
+              text: input.message.slice(0, 42),
+              boxColor: "#FEF3C7",
+              appearAtMs: 0,
+              durationMs: 500,
+              color: "#92400E",
+            });
+          }
+
+          const [romanizedText, tts] = await Promise.all([
+            transliterateToRoman({
+              text: replyText,
+              sourceLanguage: input.language,
+              usageContext: {
+                feature: "agent.transliterate",
+                userId: authUser.id,
+                details: input.language,
+              },
+            }),
+            synthesizeSpeech({
+              text: replyText,
+              language: input.language,
+              speaker: "guru",
+              usageContext: {
+                feature: "agent.tts",
+                userId: authUser.id,
+                details: input.language,
+              },
+            }),
+          ]);
+
+          const key = `agent/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${tts.extension}`;
+          const stored = await putMediaObject(
+            key,
+            tts.audioBuffer,
+            tts.contentType,
+          );
+
+          await advanceMission(authUser.id, "ask_doubt");
+
+          send({
+            type: "done",
+            replyText,
+            romanizedText,
+            whiteboardBlocks,
+            audioUrl: stored.url,
+            language: input.language,
+          });
+        } catch (err) {
+          send({
+            type: "error",
+            error: err instanceof Error ? err.message : "Streaming failed",
+          });
+        } finally {
+          controller.close();
+        }
+      },
+    });
+
+    return new Response(stream, {
+      headers: {
+        "Content-Type": "application/x-ndjson; charset=utf-8",
+        "Cache-Control": "no-cache",
+      },
+    });
+  },
+);
+
+/**
+ * POST /api/playback/agent-voice
+ * One-shot voice turn: Saaras STT -> Sarvam 105B -> Bulbul v3.
+ */
+playbackRoutes.post("/agent-voice", async (c) => {
+  const authUser = c.get("user");
+  const formData = await c.req.formData();
+  const file = formData.get("audio");
+  const language = String(formData.get("language") ?? "en-IN");
+  const rawHistory = String(formData.get("history") ?? "[]");
+
+  if (!(file instanceof File)) {
+    return c.json({ error: "Missing 'audio' file field" }, 400);
+  }
+
+  let history: Array<{ role: "user" | "guru"; text: string }> = [];
+  try {
+    history = JSON.parse(rawHistory);
+  } catch {
+    history = [];
+  }
+
+  const arrayBuffer = await file.arrayBuffer();
+  const stt = await transcribeSpeech({
+    audioBuffer: Buffer.from(arrayBuffer),
+    mimeType: file.type || "audio/m4a",
+    language,
+    usageContext: {
+      feature: "agent.stt",
+      userId: authUser.id,
+      details: language,
+    },
+  });
+
+  if (!stt.transcript.trim()) {
+    return c.json(
+      { error: "Could not hear speech clearly. Please try again." },
+      422,
+    );
+  }
+
+  const reply = await buildAgentResponse({
+    message: stt.transcript,
+    language,
+    history,
+    userId: authUser.id,
+  });
+  await advanceMission(authUser.id, "ask_doubt");
+
+  return c.json({
+    transcript: stt.transcript,
+    ...reply,
+  });
 });

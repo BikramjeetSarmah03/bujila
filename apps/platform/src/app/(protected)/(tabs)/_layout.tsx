@@ -1,7 +1,7 @@
 import { BujilaHeader } from "@/components/bujila-header";
 import { THEME } from "@bujila/shared";
 import { Tabs } from "expo-router";
-import { Award, BookOpen, Home, User } from "lucide-react-native";
+import { Award, BookOpen, Home, Mic, User } from "lucide-react-native";
 
 export default function TabsLayout() {
   return (
@@ -38,6 +38,13 @@ export default function TabsLayout() {
           tabBarIcon: ({ color, size }) => (
             <BookOpen size={size} color={color} />
           ),
+        }}
+      />
+      <Tabs.Screen
+        name="agent"
+        options={{
+          title: "Agent",
+          tabBarIcon: ({ color, size }) => <Mic size={size} color={color} />,
         }}
       />
       <Tabs.Screen

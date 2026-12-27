@@ -29,6 +29,9 @@ import {
     CheckCircle2,
     AlertCircle,
     HelpCircle,
+    Mic,
+    MicOff,
+    Radio,
 } from 'lucide-react';
 
 // ---------------------------------------------------------------------------
@@ -794,6 +797,359 @@ const DrawCanvas = ({ onClose }) => {
                 onTouchEnd={endDraw}
                 className="w-full h-40 bg-white rounded-xl border border-dashed border-slate-300 cursor-crosshair touch-none"
             />
+        </div>
+    );
+};
+
+// ---------------------------------------------------------------------------
+// 5B. INTERACTIVE VOICE AGENT COMPONENT (Modular AgentTab)
+// ---------------------------------------------------------------------------
+const AGENT_LANGS = [
+    { id: 'English', code: 'en-IN', greeting: 'Hi! Tap the mic or type any topic—I will teach you step by step!' },
+    { id: 'Assamese', code: 'as-IN', greeting: 'Nomoskar! Jikono bixoy hudha, Guru-e tomalokor logot bujai dibo!' },
+    { id: 'Hindi', code: 'hi-IN', greeting: 'Namaste! Koi bhi sawaal poocho, main aasaani se samjhaunga!' },
+    { id: 'Japanese', code: 'ja-JP', greeting: 'Konnichiwa! Ask me anything in English or Japanese—let’s learn!' },
+];
+
+const AGENT_TOPICS = [
+    'How do rainbows form?',
+    'Teach me Konnichiwa',
+    'What is gravity?',
+    'Explain 1/2 + 1/4',
+];
+
+const getAgentReply = (prompt, lang) => {
+    const q = prompt.toLowerCase();
+    if (q.includes('rainbow')) {
+        return lang === 'Assamese'
+            ? 'Rodar pohort 7-ta rong thake! Borokhor topalor majere pohar goi bhanga khale ramdhenu hoi. (Sunlight splits through raindrops into 7 colors!)'
+            : lang === 'Hindi'
+                ? 'Sooraj ki roshni mein 7 rang hote hain! Baarish ki boondon se guzarne par yeh rang alag hokar indradhanush banate hain.'
+                : 'Sunlight holds 7 hidden colors! When sunlight passes through raindrops, the drops act like tiny prisms and split it into a rainbow: Violet, Indigo, Blue, Green, Yellow, Orange, and Red.';
+    }
+    if (q.includes('konnichiwa') || q.includes('japanese')) {
+        return 'In Japanese, こんにちは (Konnichiwa) means "Hello / Good afternoon"! Try saying: Kon-ni-chi-wa. Want to practice "Thank you" (Arigatou) next?';
+    }
+    if (q.includes('gravity')) {
+        return lang === 'Hindi'
+            ? 'Gravity woh taakat hai jo har cheez ko dharti ki taraf kheenchti hai! Isiliye jab hum uchhalte hain toh wapas zameen par aate hain.'
+            : 'Gravity is an invisible pulling force! Earth pulls everything with mass toward its center—that’s why apples fall down and we stay safely on the ground instead of floating away.';
+    }
+    if (q.includes('1/2') || q.includes('1/4') || q.includes('fraction')) {
+        return 'Great Maths question! Imagine a pitha cut into 4 equal slices. Half a pitha (1/2) is the same as 2 slices (2/4). Add 1 more slice (1/4) and you get 3 slices—that’s 3/4!';
+    }
+    return `Awesome question about "${prompt}"! Step 1: Start with the big picture. Step 2: Break it into one simple real-life example. Step 3: Try explaining it back to me in your own words! What part would you like to zoom into?`;
+};
+
+const AgentTab = ({ selectedLang, onLangChange, playTone, muted }) => {
+    const [agentState, setAgentState] = useState('idle'); // idle | listening | thinking | speaking
+    const [input, setInput] = useState('');
+    const activeLangObj = AGENT_LANGS.find((l) => l.id === selectedLang) || AGENT_LANGS[0];
+    const [messages, setMessages] = useState([
+        { id: 'welcome', role: 'guru', text: activeLangObj.greeting },
+    ]);
+    const listEndRef = useRef(null);
+    const recognitionRef = useRef(null);
+
+    useEffect(() => {
+        listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }, [messages, agentState]);
+
+    const speakReply = useCallback(
+        (text, langCode) => {
+            if (muted || typeof window === 'undefined' || !window.speechSynthesis) {
+                setAgentState('speaking');
+                setTimeout(() => setAgentState('idle'), 2600);
+                return;
+            }
+            try {
+                window.speechSynthesis.cancel();
+                const utter = new SpeechSynthesisUtterance(text);
+                utter.lang = langCode;
+                utter.rate = 0.98;
+                utter.onstart = () => setAgentState('speaking');
+                utter.onend = () => setAgentState('idle');
+                utter.onerror = () => setAgentState('idle');
+                window.speechSynthesis.speak(utter);
+            } catch {
+                setAgentState('idle');
+            }
+        },
+        [muted]
+    );
+
+    const handleAsk = useCallback(
+        (promptText) => {
+            const clean = promptText.trim();
+            if (!clean) return;
+            playTone('tap');
+            setInput('');
+            setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: 'user', text: clean }]);
+            setAgentState('thinking');
+
+            setTimeout(() => {
+                const reply = getAgentReply(clean, selectedLang);
+                setMessages((prev) => [...prev, { id: `g-${Date.now()}`, role: 'guru', text: reply }]);
+                playTone('correct');
+                speakReply(reply, activeLangObj.code);
+            }, 650);
+        },
+        [selectedLang, activeLangObj.code, playTone, speakReply]
+    );
+
+    const toggleVoiceMic = () => {
+        playTone('tap');
+        if (agentState === 'listening') {
+            try {
+                recognitionRef.current?.stop();
+            } catch {
+                // ignore
+            }
+            setAgentState('idle');
+            return;
+        }
+        if (typeof window !== 'undefined' && window.speechSynthesis) {
+            window.speechSynthesis.cancel();
+        }
+        const SpeechRec = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
+        if (!SpeechRec) {
+            // Graceful fallback when browser doesn't support SpeechRecognition
+            setAgentState('listening');
+            setTimeout(() => {
+                handleAsk('How do rainbows form?');
+            }, 1400);
+            return;
+        }
+        try {
+            const rec = new SpeechRec();
+            rec.lang = activeLangObj.code;
+            rec.interimResults = false;
+            rec.onstart = () => setAgentState('listening');
+            rec.onresult = (e) => {
+                const transcript = e.results?.[0]?.[0]?.transcript;
+                if (transcript) handleAsk(transcript);
+                else setAgentState('idle');
+            };
+            rec.onerror = () => setAgentState('idle');
+            rec.onend = () => {
+                setAgentState((s) => (s === 'listening' ? 'idle' : s));
+            };
+            recognitionRef.current = rec;
+            rec.start();
+        } catch {
+            setAgentState('idle');
+        }
+    };
+
+    const mascotState =
+        agentState === 'listening'
+            ? 'waving'
+            : agentState === 'thinking'
+                ? 'thinking'
+                : agentState === 'speaking'
+                    ? 'celebrating'
+                    : 'idle';
+
+    return (
+        <div className="flex-1 flex flex-col gap-3 h-full min-h-0">
+            {/* Language Selector Pills */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 shrink-0">
+                {AGENT_LANGS.map((lang) => {
+                    const active = selectedLang === lang.id;
+                    return (
+                        <button
+                            key={lang.id}
+                            onClick={() => {
+                                playTone('tap');
+                                onLangChange(lang.id);
+                                setMessages((prev) => [
+                                    ...prev,
+                                    { id: `l-${Date.now()}`, role: 'guru', text: lang.greeting },
+                                ]);
+                            }}
+                            className="px-3 py-1.5 rounded-full text-[11px] font-extrabold border-2 shrink-0 transition-all"
+                            style={{
+                                backgroundColor: active ? THEME.primary : THEME.card,
+                                borderColor: active ? THEME.primaryEdge : THEME.track,
+                                color: active ? THEME.primaryText : THEME.text,
+                            }}
+                        >
+                            {lang.id}
+                        </button>
+                    );
+                })}
+            </div>
+
+            {/* Live Voice Agent Header Card */}
+            <div
+                className="rounded-[24px] p-3 border-2 flex items-center gap-3 shrink-0"
+                style={{ backgroundColor: THEME.card, borderColor: THEME.track }}
+            >
+                <MascotGuru state={mascotState} speaking={agentState === 'speaking'} size={66} />
+                <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5">
+                        <span
+                            className={`w-2 h-2 rounded-full ${agentState === 'idle' ? '' : 'animate-pulse'}`}
+                            style={{
+                                backgroundColor:
+                                    agentState === 'listening'
+                                        ? THEME.coral
+                                        : agentState === 'speaking'
+                                            ? THEME.success
+                                            : agentState === 'thinking'
+                                                ? THEME.yellow
+                                                : THEME.muted,
+                            }}
+                        />
+                        <span className="font-chalk text-base font-extrabold" style={{ color: THEME.text }}>
+                            Guru Voice Agent
+                        </span>
+                    </div>
+                    <p className="text-[11px] font-bold" style={{ color: THEME.muted }}>
+                        {agentState === 'listening' && 'Listening... speak your question!'}
+                        {agentState === 'thinking' && 'Thinking of the best example...'}
+                        {agentState === 'speaking' && `Speaking in ${selectedLang}...`}
+                        {agentState === 'idle' && `Ready to teach in ${selectedLang}`}
+                    </p>
+                    {/* Animated Waveform Bars */}
+                    <div className="flex items-end gap-1 h-4 mt-1.5">
+                        {[1, 2, 3, 4, 5, 6, 7].map((bar) => (
+                            <span
+                                key={bar}
+                                className={`w-1.5 rounded-full transition-all duration-200 ${agentState === 'speaking' || agentState === 'listening' ? 'animate-pulse' : ''
+                                    }`}
+                                style={{
+                                    height:
+                                        agentState === 'speaking' || agentState === 'listening'
+                                            ? `${6 + ((bar * 7) % 11)}px`
+                                            : '4px',
+                                    backgroundColor:
+                                        agentState === 'listening'
+                                            ? THEME.coral
+                                            : agentState === 'speaking'
+                                                ? THEME.primary
+                                                : THEME.track,
+                                }}
+                            />
+                        ))}
+                    </div>
+                </div>
+                <button
+                    onClick={toggleVoiceMic}
+                    className="chunky-btn w-12 h-12 rounded-[18px] flex items-center justify-center shrink-0"
+                    style={{
+                        backgroundColor: agentState === 'listening' ? THEME.coral : THEME.primary,
+                        borderBottomColor: agentState === 'listening' ? '#D93B52' : THEME.primaryEdge,
+                        color: '#FFFFFF',
+                    }}
+                    title="Tap to talk with Guru"
+                >
+                    {agentState === 'listening' ? <MicOff size={20} /> : <Mic size={20} />}
+                </button>
+            </div>
+
+            {/* Quick Topic Chips */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 shrink-0">
+                {AGENT_TOPICS.map((topic) => (
+                    <button
+                        key={topic}
+                        onClick={() => handleAsk(topic)}
+                        className="px-2.5 py-1 rounded-full text-[10px] font-extrabold border-2 shrink-0"
+                        style={{ backgroundColor: THEME.bg, borderColor: THEME.track, color: THEME.primary }}
+                    >
+                        {topic}
+                    </button>
+                ))}
+            </div>
+
+            {/* Chat Transcript */}
+            <div className="flex-1 overflow-y-auto space-y-2.5 pr-1 min-h-0">
+                {messages.map((msg) => (
+                    <div
+                        key={msg.id}
+                        className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                    >
+                        <div
+                            className="max-w-[85%] px-3.5 py-2.5 rounded-[18px] text-xs font-bold leading-relaxed border-2"
+                            style={{
+                                backgroundColor: msg.role === 'user' ? THEME.primary : THEME.card,
+                                borderColor: msg.role === 'user' ? THEME.primaryEdge : THEME.track,
+                                color: msg.role === 'user' ? THEME.primaryText : THEME.text,
+                            }}
+                        >
+                            {msg.text}
+                        </div>
+                    </div>
+                ))}
+                <div ref={listEndRef} />
+            </div>
+
+            {/* Text Input Bar */}
+            <form
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    handleAsk(input);
+                }}
+                className="flex items-center gap-2 pt-1 shrink-0"
+            >
+                <input
+                    type="text"
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    placeholder={`Ask Guru in ${selectedLang}...`}
+                    className="flex-1 px-3.5 py-2.5 rounded-[18px] border-2 text-xs font-bold outline-none"
+                    style={{
+                        backgroundColor: THEME.card,
+                        borderColor: THEME.track,
+                        color: THEME.text,
+                    }}
+                />
+                <button
+                    type="submit"
+                    className="chunky-btn w-11 h-11 rounded-[16px] flex items-center justify-center shrink-0"
+                    style={{
+                        backgroundColor: THEME.primary,
+                        borderBottomColor: THEME.primaryEdge,
+                        color: THEME.primaryText,
+                    }}
+                >
+                    <Send size={16} />
+                </button>
+            </form>
+        </div>
+    );
+};
+
+// ---------------------------------------------------------------------------
+// 5C. BOTTOM NAVIGATION COMPONENT (Modular BottomNav)
+// ---------------------------------------------------------------------------
+const BottomNav = ({ screen, onNavigate }) => {
+    const tabs = [
+        { id: 'home', label: 'Home', icon: Home },
+        { id: 'lesson', label: 'Lesson', icon: BookOpen },
+        { id: 'agent', label: 'Agent', icon: Radio },
+        { id: 'profile', label: 'Profile', icon: User },
+    ];
+    return (
+        <div
+            className="px-4 py-2.5 border-t-2 flex items-center justify-around shrink-0"
+            style={{ backgroundColor: THEME.bg, borderColor: THEME.track }}
+        >
+            {tabs.map((tab) => {
+                const Icon = tab.icon;
+                const active = screen === tab.id;
+                return (
+                    <button
+                        key={tab.id}
+                        onClick={() => onNavigate(tab.id)}
+                        className="flex flex-col items-center gap-0.5 text-[10px] font-extrabold px-2 py-0.5"
+                        style={{ color: active ? THEME.primary : THEME.muted }}
+                    >
+                        <Icon size={20} />
+                        {tab.label}
+                    </button>
+                );
+            })}
         </div>
     );
 };
@@ -1855,39 +2211,28 @@ export default function App() {
                             </div>
                         </div>
                     )}
+
+                    {/* 7. INTERACTIVE AI VOICE AGENT */}
+                    {screen === 'agent' && (
+                        <AgentTab
+                            selectedLang={selectedLang}
+                            onLangChange={setSelectedLang}
+                            playTone={playTone}
+                            muted={muted}
+                        />
+                    )}
                 </div>
 
                 {/* Bottom Navigation Tab Bar */}
                 {screen !== 'splash' && screen !== 'onboarding' && (
-                    <div
-                        className="px-6 py-2.5 border-t-2 flex items-center justify-around"
-                        style={{ backgroundColor: THEME.bg, borderColor: THEME.track }}
-                    >
-                        <button
-                            onClick={() => setScreen('home')}
-                            className="flex flex-col items-center gap-0.5 text-[10px] font-extrabold"
-                            style={{ color: screen === 'home' ? THEME.primary : THEME.muted }}
-                        >
-                            <Home size={20} /> Home
-                        </button>
-                        <button
-                            onClick={() => {
-                                setStepIndex(0);
-                                setScreen('lesson');
-                            }}
-                            className="flex flex-col items-center gap-0.5 text-[10px] font-extrabold"
-                            style={{ color: screen === 'lesson' ? THEME.primary : THEME.muted }}
-                        >
-                            <BookOpen size={20} /> Lesson
-                        </button>
-                        <button
-                            onClick={() => setScreen('profile')}
-                            className="flex flex-col items-center gap-0.5 text-[10px] font-extrabold"
-                            style={{ color: screen === 'profile' ? THEME.primary : THEME.muted }}
-                        >
-                            <User size={20} /> Profile
-                        </button>
-                    </div>
+                    <BottomNav
+                        screen={screen}
+                        onNavigate={(id) => {
+                            playTone('tap');
+                            if (id === 'lesson') setStepIndex(0);
+                            setScreen(id);
+                        }}
+                    />
                 )}
             </div>
         </div>
