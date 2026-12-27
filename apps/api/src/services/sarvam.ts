@@ -141,12 +141,20 @@ export async function transcribeSpeech(params: {
   const startedAt = Date.now();
   if (env.SARVAM_API_KEY) {
     try {
+      const ext =
+        params.mimeType.includes("m4a") || params.mimeType.includes("mp4")
+          ? "m4a"
+          : params.mimeType.includes("webm")
+            ? "webm"
+            : params.mimeType.includes("ogg")
+              ? "ogg"
+              : "wav";
       const form = new FormData();
       const blob = new Blob([new Uint8Array(params.audioBuffer)], {
-        type: params.mimeType,
+        type: params.mimeType || `audio/${ext}`,
       });
-      form.append("file", blob, "voice.wav");
-      form.append("model", "saaras:v2");
+      form.append("file", blob, `voice.${ext}`);
+      form.append("model", "saaras:v3");
       form.append(
         "language_code",
         mapLanguageToSarvam(params.language ?? "en-IN"),
@@ -169,7 +177,7 @@ export async function transcribeSpeech(params: {
           await recordAiUsage({
             provider: "sarvam",
             product: "saaras:v2",
-            model: "saaras:v2",
+            model: "saaras:v3",
             charactersUsed: data.transcript.length,
             latencyMs: Date.now() - startedAt,
             status: "success",
@@ -177,6 +185,11 @@ export async function transcribeSpeech(params: {
           });
           return { transcript: data.transcript, provider: "sarvam" };
         }
+      } else {
+        console.warn(
+          `[Sarvam Saaras STT] HTTP ${response.status}:`,
+          await response.text().catch(() => ""),
+        );
       }
       await recordAiUsage({
         provider: "sarvam",
@@ -197,6 +210,10 @@ export async function transcribeSpeech(params: {
         usageContext: params.usageContext,
       });
     }
+    return {
+      transcript: "",
+      provider: "sarvam",
+    };
   }
 
   return {
@@ -343,6 +360,122 @@ export async function generateChatCompletion(params: {
   }
 
   return null;
+}
+
+/**
+ * Streams Sarvam 105B chat completion tokens via HTTP SSE (`stream: true`)
+ * and calls `onToken` as each content delta arrives.
+ */
+export async function streamChatCompletion(params: {
+  systemPrompt: string;
+  userPrompt: string;
+  temperature?: number;
+  maxTokens?: number;
+  model?: "sarvam-105b" | "sarvam-m";
+  usageContext?: UsageContext;
+  onToken: (delta: string) => void;
+}): Promise<string | null> {
+  const startedAt = Date.now();
+  const modelName = params.model ?? "sarvam-105b";
+  if (!env.SARVAM_API_KEY) return null;
+
+  try {
+    const response = await fetch(
+      `${env.SARVAM_API_BASE_URL}/v1/chat/completions`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${env.SARVAM_API_KEY}`,
+        },
+        body: JSON.stringify({
+          model: modelName,
+          messages: [
+            { role: "system", content: params.systemPrompt },
+            { role: "user", content: params.userPrompt },
+          ],
+          temperature: params.temperature ?? 0.35,
+          max_tokens: Math.max(800, params.maxTokens ?? 900),
+          stream: true,
+        }),
+      },
+    );
+
+    if (!response.ok || !response.body) {
+      await recordAiUsage({
+        provider: "sarvam",
+        product: "sarvam-105b",
+        model: modelName,
+        latencyMs: Date.now() - startedAt,
+        status: "error",
+        usageContext: params.usageContext,
+      });
+      return null;
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let fullText = "";
+    let usage: {
+      prompt_tokens?: number;
+      completion_tokens?: number;
+      total_tokens?: number;
+    } = {};
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line.startsWith("data:")) continue;
+        const payload = line.slice(5).trim();
+        if (!payload || payload === "[DONE]") continue;
+        try {
+          const parsed = JSON.parse(payload) as {
+            choices?: Array<{ delta?: { content?: string } }>;
+            usage?: {
+              prompt_tokens?: number;
+              completion_tokens?: number;
+              total_tokens?: number;
+            };
+          };
+          if (parsed.usage) usage = parsed.usage;
+          const delta = parsed.choices?.[0]?.delta?.content;
+          if (delta) {
+            fullText += delta;
+            params.onToken(delta);
+          }
+        } catch {
+          // Ignore partial SSE JSON
+        }
+      }
+    }
+
+    const inputTokens =
+      usage.prompt_tokens ??
+      Math.ceil((params.systemPrompt.length + params.userPrompt.length) / 4);
+    const outputTokens =
+      usage.completion_tokens ?? Math.ceil(fullText.length / 4);
+    await recordAiUsage({
+      provider: "sarvam",
+      product: "sarvam-105b",
+      model: modelName,
+      inputTokens,
+      outputTokens,
+      totalTokens: usage.total_tokens ?? inputTokens + outputTokens,
+      latencyMs: Date.now() - startedAt,
+      status: fullText ? "success" : "error",
+      usageContext: params.usageContext,
+    });
+    return fullText.trim() || null;
+  } catch (err) {
+    console.warn("[Sarvam 105B Stream] Error:", err);
+    return null;
+  }
 }
 
 export function mapLanguageToSarvam(lang: string): string {

@@ -113,6 +113,7 @@ export default function EpisodePlayerScreen() {
   const [currentMs, setCurrentMs] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
   const speed = useBujilaStore((s) => s.speed);
+  const muted = useBujilaStore((s) => s.muted);
   const cycleSpeed = useBujilaStore((s) => s.cycleSpeed);
   const simplerMode = useBujilaStore((s) => s.simplerMode);
   const toggleSimplerMode = useBujilaStore((s) => s.toggleSimplerMode);
@@ -259,6 +260,8 @@ export default function EpisodePlayerScreen() {
   isPlayingRef.current = isPlaying;
   const speedRef = useRef(speed);
   speedRef.current = speed;
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
   const stepIdxRef = useRef(stepIdx);
   stepIdxRef.current = stepIdx;
   const stepsLenRef = useRef(ep?.steps.length ?? 0);
@@ -305,7 +308,7 @@ export default function EpisodePlayerScreen() {
             name: "voice.m4a",
             type: "audio/m4a",
           } as unknown as Blob);
-          form.append("language", ep.language);
+          form.append("language", voiceLanguage);
           if (target === "doubt") {
             const { data: res } = await apiClient.post<{
               transcript: string;
@@ -316,6 +319,8 @@ export default function EpisodePlayerScreen() {
               setDoubtText((prev) =>
                 prev ? `${prev} ${res.transcript}` : res.transcript,
               );
+            } else {
+              setAudioStatus("Mic: no speech heard");
             }
           } else {
             const { data: res } = await apiClient.post<{
@@ -327,11 +332,13 @@ export default function EpisodePlayerScreen() {
               setPipInput((prev) =>
                 prev ? `${prev} ${res.cleanText}` : res.cleanText,
               );
+            } else {
+              setAudioStatus("Mic: no speech heard");
             }
           }
         }
-      } catch {
-        // Ignore mic upload error cleanly
+      } catch (err) {
+        console.warn("[Mic STT] Error:", err);
       } finally {
         setTranscribing(false);
       }
@@ -433,6 +440,7 @@ export default function EpisodePlayerScreen() {
           }
         });
         await sound.setVolumeAsync(1.0);
+        await sound.setIsMutedAsync(mutedRef.current).catch(() => {});
         if (speedRef.current !== 1) {
           await sound.setRateAsync(speedRef.current, true).catch(() => {});
         }
@@ -464,17 +472,18 @@ export default function EpisodePlayerScreen() {
     };
   }, [stepAudioUrl, stageMode]);
 
-  // Sync play/pause and playback speed with the loaded sound
+  // Sync play/pause, mute, and playback speed with the loaded sound
   useEffect(() => {
     const sound = soundRef.current;
     if (!sound) return;
+    sound.setIsMutedAsync(muted).catch(() => {});
     sound.setRateAsync(speed, true).catch(() => {});
     if (isPlaying) {
       sound.playAsync().catch(() => {});
     } else {
       sound.pauseAsync().catch(() => {});
     }
-  }, [isPlaying, speed]);
+  }, [isPlaying, speed, muted]);
 
   const raiseHandMutation = useMutation({
     mutationFn: () => {
