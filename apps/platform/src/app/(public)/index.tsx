@@ -31,17 +31,19 @@ export default function OnboardingGateScreen() {
 
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [name, setName] = useState("");
-  const [email, setEmail] = useState("aarav@bujila.in");
-  const [password, setPassword] = useState("Learner@12345");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
   // Parental consent & profile fields
   const [parentName, setParentName] = useState("");
   const [parentContact, setParentContact] = useState("");
-  const [displayName, setDisplayName] = useState("Aarav");
+  const [displayName, setDisplayName] = useState("");
   const [language, setLanguage] = useState("en-IN");
   const [board, setBoard] = useState("CBSE");
   const [classGrade, setClassGrade] = useState(7);
+  const [dailyGoalMinutes, setDailyGoalMinutes] = useState(10);
+  const [onboardingError, setOnboardingError] = useState("");
 
   const meQuery = useQuery({
     queryKey: ["learner-me"],
@@ -57,10 +59,16 @@ export default function OnboardingGateScreen() {
 
   const authMutation = useMutation({
     mutationFn: async () => {
-      if (mode === "signin") {
-        return signInEmail(email, password);
+      if (!email.trim() || !password) {
+        throw new Error("Please enter your email and password.");
       }
-      return signUpEmail(name || "Learner", email, password);
+      if (mode === "signin") {
+        return signInEmail(email.trim(), password);
+      }
+      if (!name.trim()) {
+        throw new Error("Please enter your full name.");
+      }
+      return signUpEmail(name.trim(), email.trim(), password);
     },
     onSuccess: () => {
       setErrorMsg("");
@@ -73,11 +81,16 @@ export default function OnboardingGateScreen() {
 
   const onboardingMutation = useMutation({
     mutationFn: async () => {
+      if (!parentName.trim() || !parentContact.trim() || !displayName.trim()) {
+        throw new Error(
+          "Please fill in Parent Name, Parent Email/Phone, and Learner Nickname.",
+        );
+      }
       await mobileFetch("/api/learner/parental-consent", {
         method: "POST",
         body: JSON.stringify({
-          parentName: parentName || "Parent Guardian",
-          parentContact: parentContact || "parent@example.com",
+          parentName: parentName.trim(),
+          parentContact: parentContact.trim(),
           verificationMethod: "signed_checkbox",
           acceptedDpdpNotice: true,
         }),
@@ -85,17 +98,23 @@ export default function OnboardingGateScreen() {
       await mobileFetch("/api/learner/onboarding", {
         method: "POST",
         body: JSON.stringify({
-          displayName: displayName || "Learner",
+          displayName: displayName.trim(),
           classGrade,
           board,
           preferredLanguage: language,
-          dailyGoalMinutes: 10,
+          dailyGoalMinutes,
         }),
       });
     },
     onSuccess: () => {
+      setOnboardingError("");
       queryClient.invalidateQueries({ queryKey: ["learner-me"] });
       router.replace("/(protected)/(tabs)/home");
+    },
+    onError: (err) => {
+      setOnboardingError(
+        err instanceof Error ? err.message : "Could not save onboarding",
+      );
     },
   });
 
@@ -121,6 +140,10 @@ export default function OnboardingGateScreen() {
           {BRAND.appName}.
         </Text>
 
+        {onboardingError ? (
+          <Text style={styles.error}>{onboardingError}</Text>
+        ) : null}
+
         <Text style={styles.label}>Parent / Guardian Name</Text>
         <TextInput
           style={styles.input}
@@ -142,7 +165,31 @@ export default function OnboardingGateScreen() {
           style={styles.input}
           value={displayName}
           onChangeText={setDisplayName}
+          placeholder="Your nickname"
         />
+
+        <Text style={styles.label}>Daily Study Goal</Text>
+        <View style={styles.chipRow}>
+          {[5, 10, 15, 20].map((mins) => (
+            <TouchableOpacity
+              key={mins}
+              onPress={() => setDailyGoalMinutes(mins)}
+              style={[
+                styles.chip,
+                dailyGoalMinutes === mins && styles.chipActive,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.chipText,
+                  dailyGoalMinutes === mins && styles.chipTextActive,
+                ]}
+              >
+                {mins} min/day
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
 
         <Text style={styles.label}>Preferred Language</Text>
         <View style={styles.chipRow}>
@@ -243,6 +290,7 @@ export default function OnboardingGateScreen() {
         style={styles.input}
         value={email}
         onChangeText={setEmail}
+        placeholder="you@example.com"
         autoCapitalize="none"
         keyboardType="email-address"
       />
@@ -252,6 +300,7 @@ export default function OnboardingGateScreen() {
         style={styles.input}
         value={password}
         onChangeText={setPassword}
+        placeholder="Enter password"
         secureTextEntry
       />
 

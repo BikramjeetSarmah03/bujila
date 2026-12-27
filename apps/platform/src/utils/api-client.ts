@@ -1,6 +1,9 @@
 import axios, { type AxiosRequestConfig } from "axios";
 import Constants from "expo-constants";
+import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
+
+const SESSION_COOKIE_KEY = "bujila_session_cookie";
 
 function resolveApiBase(): string {
   if (process.env.EXPO_PUBLIC_API_URL) {
@@ -22,10 +25,33 @@ function resolveApiBase(): string {
 export const API_BASE = resolveApiBase();
 
 let sessionCookie: string | null = null;
+let cookieLoaded = false;
 
 export function setSessionCookie(cookie: string | null) {
   sessionCookie = cookie;
+  cookieLoaded = true;
+  if (Platform.OS !== "web") {
+    if (cookie) {
+      void SecureStore.setItemAsync(SESSION_COOKIE_KEY, cookie).catch(() => {});
+    } else {
+      void SecureStore.deleteItemAsync(SESSION_COOKIE_KEY).catch(() => {});
+    }
+  }
 }
+
+export async function ensureSessionCookie(): Promise<string | null> {
+  if (!cookieLoaded && Platform.OS !== "web") {
+    cookieLoaded = true;
+    try {
+      sessionCookie = await SecureStore.getItemAsync(SESSION_COOKIE_KEY);
+    } catch {
+      sessionCookie = null;
+    }
+  }
+  return sessionCookie;
+}
+
+export const getSessionCookieHeader = ensureSessionCookie;
 
 export const apiClient = axios.create({
   baseURL: API_BASE,
@@ -36,9 +62,10 @@ export const apiClient = axios.create({
   },
 });
 
-apiClient.interceptors.request.use((config) => {
-  if (sessionCookie) {
-    config.headers.Cookie = sessionCookie;
+apiClient.interceptors.request.use(async (config) => {
+  const cookie = await ensureSessionCookie();
+  if (cookie) {
+    config.headers.Cookie = cookie;
   }
   return config;
 });
@@ -50,7 +77,10 @@ apiClient.interceptors.response.use(
       ? setCookieHeader[0]
       : setCookieHeader;
     if (typeof rawCookie === "string" && rawCookie.length > 0) {
-      sessionCookie = rawCookie.split(";")[0] ?? sessionCookie;
+      const tokenPair = rawCookie.split(";")[0];
+      if (tokenPair) {
+        setSessionCookie(tokenPair);
+      }
     }
     return response;
   },
@@ -101,6 +131,14 @@ export async function signUpEmail(
     user: { id: string; email: string; name: string };
   }>("/api/auth/sign-up/email", { name, email, password });
   return data;
+}
+
+export async function signOutSession() {
+  try {
+    await apiClient.post("/api/auth/sign-out", {});
+  } finally {
+    setSessionCookie(null);
+  }
 }
 
 export async function sendPhoneOtp(phoneNumber: string) {
