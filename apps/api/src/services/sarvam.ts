@@ -23,8 +23,16 @@ export interface TtsResult {
   provider: "sarvam" | "mock";
 }
 
+function formatExpressiveSpeechText(raw: string): string {
+  return raw
+    .trim()
+    .replace(/([.!?।])\s+/g, "$1\n\n\n")
+    .replace(/—\s*/g, ", ")
+    .slice(0, 2500);
+}
+
 /**
- * Generates speech using Sarvam Bulbul TTS (`bulbul:v2`) across 10+ Indian languages,
+ * Generates speech using Sarvam Bulbul TTS (`bulbul:v3`) across 10+ Indian languages,
  * or a valid silent WAV placeholder in local dev when `SARVAM_API_KEY` is not configured.
  */
 export async function synthesizeSpeech(params: {
@@ -34,9 +42,9 @@ export async function synthesizeSpeech(params: {
   usageContext?: UsageContext;
 }): Promise<TtsResult> {
   const languageCode = mapLanguageToSarvam(params.language ?? "en-IN");
-  const speakerName = params.speaker === "pip" ? "ritu" : "priya";
+  const speakerName = params.speaker === "pip" ? "suhani" : "advait";
   const startedAt = Date.now();
-  const textSlice = params.text.slice(0, 2500);
+  const textSlice = formatExpressiveSpeechText(params.text);
   const chars = textSlice.length;
 
   if (env.SARVAM_API_KEY) {
@@ -53,8 +61,8 @@ export async function synthesizeSpeech(params: {
             target_language_code: langCode,
             speaker: speakerName,
             model: "bulbul:v3",
-            pace: 0.96,
-            temperature: 0.75,
+            pace: 0.98,
+            temperature: 0.85,
             speech_sample_rate: 24000,
           }),
         });

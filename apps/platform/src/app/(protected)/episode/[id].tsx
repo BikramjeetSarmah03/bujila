@@ -38,6 +38,7 @@ import {
   Easing,
   Image,
   Modal,
+  PanResponder,
   ScrollView,
   StyleSheet,
   Text,
@@ -155,6 +156,8 @@ export default function EpisodePlayerScreen() {
   const replySoundRef = useRef<Audio.Sound | null>(null);
   const recordingRef = useRef<Audio.Recording | null>(null);
   const [audioStatus, setAudioStatus] = useState<string>("");
+  const [audioDurationMs, setAudioDurationMs] = useState<number>(0);
+  const timelineWidthRef = useRef<number>(280);
   const mascotX = useRef(new Animated.Value(0)).current;
   const mascotY = useRef(new Animated.Value(0)).current;
   const mascotBob = useRef(new Animated.Value(0)).current;
@@ -256,6 +259,10 @@ export default function EpisodePlayerScreen() {
   isPlayingRef.current = isPlaying;
   const speedRef = useRef(speed);
   speedRef.current = speed;
+  const stepIdxRef = useRef(stepIdx);
+  stepIdxRef.current = stepIdx;
+  const stepsLenRef = useRef(ep?.steps.length ?? 0);
+  stepsLenRef.current = ep?.steps.length ?? 0;
   const [recordingFor, setRecordingFor] = useState<"doubt" | "pip" | null>(
     null,
   );
@@ -351,13 +358,18 @@ export default function EpisodePlayerScreen() {
 
   const step = ep?.steps[stepIdx];
 
-  // Sync timer for whiteboard & captions
+  // Sync timer for whiteboard & captions (auto-advances when no audio is active)
   useEffect(() => {
     if (stageMode !== "lesson" || !isPlaying || !step) return;
     const interval = setInterval(() => {
+      if (soundRef.current) return; // Audio playback drives currentMs & auto-advance
       setCurrentMs((prev) => {
         const next = prev + 100 * speed;
         if (next >= step.durationMs) {
+          if (stepIdxRef.current + 1 < stepsLenRef.current) {
+            setStepIdx(stepIdxRef.current + 1);
+            return 0;
+          }
           setIsPlaying(false);
           return step.durationMs;
         }
@@ -399,6 +411,27 @@ export default function EpisodePlayerScreen() {
           return;
         }
         soundRef.current = sound;
+        sound.setOnPlaybackStatusUpdate((status) => {
+          if (!mounted || !status.isLoaded) return;
+          if (
+            typeof status.durationMillis === "number" &&
+            status.durationMillis > 0
+          ) {
+            setAudioDurationMs(status.durationMillis);
+          }
+          if (typeof status.positionMillis === "number") {
+            setCurrentMs(status.positionMillis);
+          }
+          if (status.didJustFinish) {
+            if (stepIdxRef.current + 1 < stepsLenRef.current) {
+              setStepIdx(stepIdxRef.current + 1);
+              setCurrentMs(0);
+            } else {
+              setIsPlaying(false);
+              setAudioStatus("Finished");
+            }
+          }
+        });
         await sound.setVolumeAsync(1.0);
         if (speedRef.current !== 1) {
           await sound.setRateAsync(speedRef.current, true).catch(() => {});
@@ -549,6 +582,29 @@ export default function EpisodePlayerScreen() {
     onSuccess: () => {
       setReportOpen(false);
       setReportDesc("");
+    },
+  });
+
+  const effectiveDurationMs = Math.max(
+    1000,
+    audioDurationMs || step?.durationMs || 8000,
+  );
+
+  function seekToRatio(ratio: number) {
+    const clamped = Math.max(0, Math.min(1, ratio));
+    const targetMs = Math.round(clamped * effectiveDurationMs);
+    setCurrentMs(targetMs);
+    soundRef.current?.setPositionAsync(targetMs).catch(() => {});
+  }
+
+  const timelineResponder = PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: () => true,
+    onPanResponderGrant: (evt) => {
+      seekToRatio(evt.nativeEvent.locationX / timelineWidthRef.current);
+    },
+    onPanResponderMove: (evt) => {
+      seekToRatio(evt.nativeEvent.locationX / timelineWidthRef.current);
     },
   });
 
@@ -707,12 +763,52 @@ export default function EpisodePlayerScreen() {
             {step.englishText && textLanguage !== "en-IN" ? (
               <Text style={styles.captionEnText}>[{step.englishText}]</Text>
             ) : null}
-            {step.romanizedText ? (
-              <Text style={styles.captionSubText}>({step.romanizedText})</Text>
-            ) : null}
-            {step.englishText && textLanguage !== "en-IN" ? (
-              <Text style={styles.captionEnText}>[{step.englishText}]</Text>
-            ) : null}
+          </View>
+
+          {/* Interactive Timeline Scrubber */}
+          <View style={styles.timelineWrap}>
+            <Text style={styles.timeText}>
+              {(currentMs / 1000).toFixed(1)}s
+            </Text>
+            <View
+              style={styles.timelineTrack}
+              onLayout={(e) => {
+                timelineWidthRef.current = Math.max(
+                  80,
+                  e.nativeEvent.layout.width,
+                );
+              }}
+              {...timelineResponder.panHandlers}
+            >
+              <View
+                style={[
+                  styles.timelineFill,
+                  {
+                    width: `${Math.min(
+                      100,
+                      Math.round((currentMs / effectiveDurationMs) * 100),
+                    )}%`,
+                  },
+                ]}
+              />
+              <View
+                style={[
+                  styles.timelineThumb,
+                  {
+                    left: `${Math.min(
+                      96,
+                      Math.max(
+                        0,
+                        Math.round((currentMs / effectiveDurationMs) * 100) - 2,
+                      ),
+                    )}%`,
+                  },
+                ]}
+              />
+            </View>
+            <Text style={styles.timeText}>
+              {(effectiveDurationMs / 1000).toFixed(1)}s
+            </Text>
           </View>
 
           <View style={styles.controlsRow}>
@@ -1337,6 +1433,42 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     lineHeight: 16,
     textAlign: "center",
+  },
+  timelineWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 4,
+  },
+  timeText: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: THEME.muted,
+    width: 38,
+    textAlign: "center",
+  },
+  timelineTrack: {
+    flex: 1,
+    height: 12,
+    borderRadius: 999,
+    backgroundColor: THEME.track,
+    justifyContent: "center",
+    position: "relative",
+  },
+  timelineFill: {
+    height: "100%",
+    borderRadius: 999,
+    backgroundColor: THEME.primary,
+  },
+  timelineThumb: {
+    position: "absolute",
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 3,
+    borderColor: THEME.primary,
+    top: -4,
   },
   audioBadge: {
     flexDirection: "row",

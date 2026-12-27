@@ -80,9 +80,23 @@ export async function transliterateToRoman(params: {
 }): Promise<string | null> {
   const mapped = mapLanguageToSarvam(params.sourceLanguage);
   if (mapped === "en-IN") return null;
+  const inputSlice = params.text.slice(0, 1000);
+
+  // Use Sarvam 105B for true Assamese Romanization (avoiding Bengali transliteration like "chhe")
+  if (mapped === "as-IN") {
+    const asRoman = await generateChatCompletion({
+      systemPrompt:
+        "You are an Assamese language expert. Transliterate the given Assamese text into natural everyday Romanized Assamese (e.g. 'কি কৰি আছা' -> 'ki kori asa', 'পানী' -> 'pani', 'ৰ' -> 'r', 'ৱ' -> 'w', 'চ/ছ' -> 's', 'শ/ষ/স' -> 'x/s'). Output ONLY the Romanized Assamese sentence, nothing else.",
+      userPrompt: inputSlice,
+      temperature: 0.1,
+      maxTokens: 400,
+      usageContext: params.usageContext,
+    });
+    if (asRoman) return asRoman;
+  }
+
   const sourceCode = mapped === "as-IN" ? "bn-IN" : mapped;
   const startedAt = Date.now();
-  const inputSlice = params.text.slice(0, 1000);
 
   if (env.SARVAM_API_KEY) {
     try {
